@@ -1,0 +1,14 @@
+# User service: ~/.config/systemd/user/gym-tunnel.service (run.sh deploy copies it)
+# Connects the Pi to Cloudflare, which serves https://<GYM_HOST> from it.
+# Settings in ~/.cloudflared/config.yml (see the README).
+[Unit]
+Description=Gym log (Cloudflare Tunnel)
+After=gym-web.service
+
+[Service]
+ExecStart=%h/.local/bin/cloudflared --no-autoupdate --config %h/.cloudflared/config.yml tunnel run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

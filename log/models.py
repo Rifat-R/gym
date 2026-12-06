@@ -19,8 +19,13 @@ class Routine(models.Model):
 class Exercise(models.Model):
     routine = models.ForeignKey(Routine, related_name="exercises", on_delete=models.CASCADE)
     name = models.CharField(max_length=200)
+    # Reminders for yourself: seat, setting, a video link.
+    notes = models.TextField(blank=True)
     position = models.PositiveIntegerField(default=0)
     archived = models.BooleanField(default=False)
+    # Headers this exercise had in the Keep notes, so a re-import finds it
+    # again after it has been renamed.
+    imported_names = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["position", "id"]
@@ -88,17 +93,3 @@ class SetEntry(models.Model):
 
     def __str__(self):
         return f"{self.weight_kg}kg x {self.reps}"
-
-
-class Prefs(models.Model):
-    """Single row of app-wide preferences."""
-
-    weekly_target = models.PositiveSmallIntegerField(default=3)
-
-    class Meta:
-        verbose_name_plural = "prefs"
-
-    @classmethod
-    def get(cls):
-        obj, _ = cls.objects.get_or_create(pk=1)
-        return obj

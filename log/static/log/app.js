@@ -129,7 +129,8 @@
     }
     if (rejected.length) {
       const p = document.createElement("div");
-      p.textContent = "Not saved: " + rejected.map((r) => `${label(r)} (${r.reason})`).join(", ") + ".";
+      const why = (r) => String(r.reason || "refused").replace(/[.\s]+$/, "").toLowerCase();
+      p.textContent = "Not saved: " + rejected.map((r) => `${label(r)} (${why(r)})`).join(", ") + ".";
       const ok = document.createElement("button");
       ok.type = "button";
       ok.textContent = "Dismiss";
@@ -286,9 +287,15 @@
     event.preventDefault();
     const weight = form.elements.weight;
     const reps = form.elements.reps;
+    const empty = !weight.value.trim() && !reps.value.trim();
     weight.classList.toggle("bad", !isNumberOrEmpty(weight.value));
-    reps.classList.toggle("bad", !isNumberOrEmpty(reps.value) || (!weight.value.trim() && !reps.value.trim()));
-    if (form.querySelector(".bad")) return;
+    reps.classList.toggle("bad", !isNumberOrEmpty(reps.value) || empty);
+    const wrong = form.querySelector(".bad");
+    [weight, reps].forEach((box) => box.setAttribute("aria-invalid", String(box.classList.contains("bad"))));
+    const error = form.querySelector(".set-error");
+    error.textContent = empty ? "Enter the reps, or a weight." : wrong ? "Weight and reps must be numbers, like 42.5 and 8." : "";
+    error.hidden = !wrong;
+    if (wrong) { wrong.focus(); return; }
     write(QUEUE, read(QUEUE).concat([{
       id: uuid(),
       exercise: form.dataset.exercise,
@@ -298,10 +305,20 @@
       note: form.elements.note.value.trim(),
     }]));
     form.elements.note.value = "";
+    form.querySelector("details.note").open = false; // a note is for one set
     state = navigator.onLine === false ? "offline" : "idle";
     renderPending();
     prefill(form, true);
     flush();
+  });
+
+  // Typing in a box that was refused clears the complaint.
+  document.addEventListener("input", (event) => {
+    const form = event.target.closest && event.target.closest("form.add-set");
+    if (!form || !event.target.classList.contains("bad")) return;
+    event.target.classList.remove("bad");
+    event.target.removeAttribute("aria-invalid");
+    if (!form.querySelector(".bad")) form.querySelector(".set-error").hidden = true;
   });
 
   // ---- page start -------------------------------------------------------------
@@ -320,6 +337,8 @@
   if (find) {
     const box = find.elements.name;
     const add = document.getElementById("add-exercise");
+    const addNew = document.getElementById("add-new"); // the button and the note box above it
+    const noteWrap = document.getElementById("new-note-wrap");
     const status = document.getElementById("find-status");
     const cards = Array.from(document.querySelectorAll("details.card[data-name]"));
     const say = (text) => { status.textContent = text; status.hidden = !text; };
@@ -335,8 +354,12 @@
         if (hit) shown += 1;
         if (card.dataset.name === typed.toLowerCase()) exact = true;
       });
-      add.hidden = !typed || exact;
-      add.querySelector("span").textContent = typed;
+      addNew.hidden = !typed || exact;
+      // The note box only shows when nothing matches, so that searching the
+      // list is not pushed down by it. Otherwise the note is added afterwards.
+      noteWrap.hidden = shown > 0;
+      noteWrap.querySelector("input").disabled = shown > 0;
+      add.querySelector("span").textContent = typed.charAt(0).toUpperCase() + typed.slice(1);
       say(typed && !shown ? "Nothing in this day matches yet." : "");
       return shown;
     };
@@ -365,7 +388,7 @@
     find.addEventListener("submit", async (event) => {
       event.preventDefault();
       apply();
-      if (add.hidden) return;
+      if (addNew.hidden) return;
       add.disabled = true;
       try {
         const response = await fetch(find.action, { method: "POST", body: new FormData(find), credentials: "same-origin" });
@@ -389,7 +412,14 @@
       });
     });
     const opened = cards.find((card) => card.open);
-    if (opened && /[?&]open=/.test(location.search)) opened.scrollIntoView({ block: "start" });
+    if (/[?&]open=/.test(location.search)) {
+      if (opened) opened.scrollIntoView({ block: "start" });
+      // "open" has done its job. Left in the address it would reopen this
+      // card on every reload, even after moving on to another exercise.
+      const url = new URL(location.href);
+      url.searchParams.delete("open");
+      history.replaceState(null, "", url.pathname + url.search);
+    }
   }
 
   // Save the session pages while there is signal (at home, at the door), so

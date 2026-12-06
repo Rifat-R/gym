@@ -17,7 +17,6 @@
 <header class="top">
   <nav>
     <a href="{% url 'home' %}" class="brand">Gym log</a>
-    <a href="{% url 'activity' %}">Activity</a>
     {% if review_count %}<a href="{% url 'review' %}">Review <span class="count">{{ review_count }}</span></a>{% endif %}
   </nav>
   <form method="post" action="{% url 'logout' %}" id="logout">{% csrf_token %}<button class="link">Log out</button></form>

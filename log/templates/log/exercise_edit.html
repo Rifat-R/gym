@@ -1,0 +1,21 @@
+{% extends "log/base.html" %}
+{% block title %}Edit {{ exercise.name }} · Gym log{% endblock %}
+{% block content %}
+<p class="crumb"><a href="{{ back }}">‹ Back</a></p>
+<h1>Edit exercise</h1>
+<form class="edit" method="post" action="{% url 'exercise_edit' exercise.pk %}">
+  {% csrf_token %}
+  {% if from_session %}<input type="hidden" name="from" value="session">{% endif %}
+  {% if day %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">{% endif %}
+  <label for="edit-name">Name</label>
+  <input id="edit-name" name="name" value="{{ exercise.name }}" maxlength="200" autocomplete="off" required{% if error %} aria-invalid="true" aria-describedby="edit-name-error" autofocus{% endif %}>
+  {% if error %}<p class="error" id="edit-name-error" role="alert">{{ error }}</p>{% endif %}
+  <label for="edit-notes">Note</label>
+  <textarea id="edit-notes" name="notes" rows="3" maxlength="2000" aria-describedby="edit-notes-help">{{ exercise.notes }}</textarea>
+  <p class="help" id="edit-notes-help">Seat, setting, anything to remember. Shown when you open the exercise.</p>
+  <label for="edit-routine">Day</label>
+  <select id="edit-routine" name="routine">{% for r in routines %}<option value="{{ r.pk }}"{% if r.pk == exercise.routine_id %} selected{% endif %}>{{ r.name }}</option>{% endfor %}</select>
+  <button type="submit" class="primary big">Save</button>
+  <a class="btn" href="{{ back }}">Cancel</a>
+</form>
+{% endblock %}

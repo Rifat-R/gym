@@ -1,9 +1,8 @@
-# /etc/systemd/system/gym-backup.service
+# User service: ~/.config/systemd/user/gym-backup.service, started by gym-backup.timer
 [Unit]
-Description=Back up the gym log database
+Description=Gym log database backup
 
 [Service]
 Type=oneshot
-User=pi
-WorkingDirectory=/home/pi/gym-web
-ExecStart=/home/pi/gym-web/.venv/bin/python manage.py backup_db --keep 14
+WorkingDirectory=%h/gym-web
+ExecStart=%h/gym-web/.venv/bin/python manage.py backup_db --keep 14

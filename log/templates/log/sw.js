@@ -26,8 +26,12 @@ self.addEventListener("activate", (event) => {
 
 function offlinePage() {
   return new Response(
-    "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>" +
-    "<p style='font:16px system-ui;padding:2rem'>No connection, and this page has not been saved on this phone yet.</p>",
+    "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'>" +
+    "<meta name=color-scheme content='dark light'><title>No connection</title>" +
+    "<body style='font:16px/1.5 system-ui,sans-serif;padding:1.5rem;max-width:32rem;margin:0 auto'>" +
+    "<h1 style='font-size:1.5rem'>No connection</h1>" +
+    "<p>This page has not been saved on this phone yet. It will load when there is signal.</p>" +
+    "<p><a href='/' style='display:inline-block;padding:.75rem 0'>Go to the home page</a></p>",
     { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }
   );
 }

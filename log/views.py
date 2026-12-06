@@ -17,7 +17,7 @@ from django.utils.http import urlencode
 from django.views.decorators.http import require_GET, require_POST
 
 from . import stats
-from .models import Entry, Exercise, Prefs, Routine, SetEntry
+from .models import Entry, Exercise, Routine, SetEntry
 from .templatetags.gym import num
 
 ASSETS = ["log/app.css", "log/htmx.min.js", "log/app.js", "log/icon.svg"]
@@ -65,10 +65,9 @@ def gym_days():
     )
 
 
-def activity_context(year, month):
+def month_context(year, month):
     days = gym_days()
     now = today()
-    target = Prefs.get().weekly_target
     prev_y, prev_m = stats.shift_month(year, month, -1)
     next_y, next_m = stats.shift_month(year, month, 1)
     return {
@@ -77,9 +76,6 @@ def activity_context(year, month):
         "month_count": sum(1 for d in days if d.year == year and d.month == month),
         "prev_month": f"{prev_y}-{prev_m:02d}",
         "next_month": f"{next_y}-{next_m:02d}" if (next_y, next_m) <= (now.year, now.month) else "",
-        "streak": stats.week_streak(days, now, target),
-        "this_week": stats.days_this_week(days, now),
-        "target": target,
     }
 
 
@@ -95,6 +91,18 @@ def sets_response(request, entry):
 
 def home(request):
     now = today()
+    # The grid shows this month unless another one is asked for (?m=2026-11).
+    year, month = now.year, now.month
+    if m := request.GET.get("m"):
+        try:
+            year, month = (int(x) for x in m.split("-"))
+            date(year, month, 1)
+        except ValueError:
+            raise Http404
+    ctx = month_context(year, month)
+    if request.headers.get("HX-Request"):
+        # The arrows on the grid swap only the grid.
+        return render(request, "log/_month.html", ctx)
     last_done = dict(
         Entry.objects.filter(kind=Entry.SESSION, date__isnull=False)
         .values_list("exercise__routine")
@@ -118,7 +126,6 @@ def home(request):
         r.today = in_progress.get(r.id)
         r.exercise_count = exercise_counts.get(r.id, 0)
     by_id = {r.id: r for r in routines}
-    ctx = activity_context(now.year, now.month)
     ctx["routines"] = routines
     ctx["current"] = [by_id[i] for i in in_progress if i in by_id]
     ctx["today"] = now
@@ -229,21 +236,8 @@ def exercise(request, pk):
             "entries": entries,
             "best": best,
             "session_count": sum(1 for e in entries if e.kind == Entry.SESSION),
-            "routines": Routine.objects.all(),
         },
     )
-
-
-def activity(request):
-    now = today()
-    year, month = now.year, now.month
-    if m := request.GET.get("m"):
-        try:
-            year, month = (int(x) for x in m.split("-"))
-            date(year, month, 1)
-        except ValueError:
-            raise Http404
-    return render(request, "log/activity.html", activity_context(year, month))
 
 
 def day_detail(request, iso):
@@ -386,49 +380,95 @@ def entry_delete(request, pk):
 # --- managing exercises -----------------------------------------------------------
 
 
+def clean_name(value):
+    return " ".join((value or "").split())[:200]
+
+
+def clean_notes(value):
+    return (value or "").replace("\r\n", "\n").strip()[:2000]
+
+
+def session_url(exercise, day=None):
+    """The session page with this exercise's card open."""
+    params = {"date": day.isoformat()} if day else {}
+    params["open"] = exercise.pk
+    return f"{reverse('routine', args=[exercise.routine_id])}?{urlencode(params)}#ex-{exercise.pk}"
+
+
 @require_POST
 def exercise_create(request, pk):
     routine = get_object_or_404(Routine, pk=pk)
-    name = " ".join((request.POST.get("name") or "").split())[:200]
-    target = reverse("routine", args=[routine.pk])
-    params = {}
-    if day := parse_day(request.POST.get("date")):
-        params["date"] = day.isoformat()
-    if name:
-        # Typing a name that is already there picks that exercise (and brings
-        # it back if it was archived) instead of making a second one.
-        exercise = routine.exercises.filter(name__iexact=name).first()
-        if exercise is None:
-            # New exercises go on top, like in the notes.
-            routine.exercises.update(position=F("position") + 1)
-            exercise = Exercise.objects.create(routine=routine, name=name, position=0)
-        elif exercise.archived:
-            exercise.archived = False
-            exercise.save(update_fields=["archived"])
-        params["open"] = exercise.pk
-    if params:
-        target += "?" + urlencode(params)
-    if params.get("open"):
-        target += f"#ex-{params['open']}"
-    return redirect(target)
+    name = clean_name(request.POST.get("name"))
+    day = parse_day(request.POST.get("date"))
+    if not name:
+        target = reverse("routine", args=[routine.pk])
+        return redirect(target + (f"?date={day.isoformat()}" if day else ""))
+    # Typing a name that is already there picks that exercise (and brings it
+    # back if it was archived) instead of making a second one.
+    exercise = routine.exercises.filter(name__iexact=name).first()
+    if exercise is None:
+        # New exercises go on top, like in the notes.
+        routine.exercises.update(position=F("position") + 1)
+        exercise = Exercise.objects.create(
+            routine=routine,
+            name=name[:1].upper() + name[1:],
+            notes=clean_notes(request.POST.get("note")),
+            position=0,
+        )
+    elif exercise.archived:
+        exercise.archived = False
+        exercise.save(update_fields=["archived"])
+    return redirect(session_url(exercise, day))
+
+
+def exercise_edit(request, pk):
+    """Name, note and day of one exercise. Reached from the session page
+    (from=session, which is where saving goes back to) or the history page."""
+    exercise = get_object_or_404(Exercise.objects.select_related("routine"), pk=pk)
+    source = request.POST if request.method == "POST" else request.GET
+    from_session = source.get("from") == "session"
+    day = parse_day(source.get("date"))
+    back = session_url(exercise, day) if from_session else reverse("exercise", args=[exercise.pk])
+    error = ""
+    if request.method == "POST":
+        name = clean_name(request.POST.get("name"))
+        notes = clean_notes(request.POST.get("notes"))
+        target = Routine.objects.filter(pk=request.POST.get("routine") or 0).first() or exercise.routine
+        if not name:
+            error = "Give it a name."
+        elif target.exercises.exclude(pk=exercise.pk).filter(name__iexact=name).exists():
+            error = f"{target.name} already has an exercise called {name}."
+        else:
+            exercise.name, exercise.notes = name, notes
+            if target.pk != exercise.routine_id:
+                target.exercises.update(position=F("position") + 1)
+                exercise.routine = target
+                exercise.position = 0
+            exercise.save()
+            return redirect(session_url(exercise, day) if from_session else reverse("exercise", args=[exercise.pk]))
+        # Show what was typed, not what is stored.
+        exercise.name, exercise.notes, exercise.routine = name, notes, target
+    return render(
+        request,
+        "log/exercise_edit.html",
+        {
+            "exercise": exercise,
+            "routines": Routine.objects.all(),
+            "error": error,
+            "back": back,
+            "from_session": from_session,
+            "day": day,
+        },
+        status=400 if error else 200,
+    )
 
 
 @require_POST
 def exercise_update(request, pk):
     exercise = get_object_or_404(Exercise, pk=pk)
     action = request.POST.get("action")
-    if action == "rename":
-        name = (request.POST.get("name") or "").strip()[:200]
-        if name:
-            exercise.name = name
-    elif action == "archive":
+    if action == "archive":
         exercise.archived = not exercise.archived
-    elif action == "move":
-        target = get_object_or_404(Routine, pk=request.POST.get("routine") or 0)
-        if target.pk != exercise.routine_id:
-            target.exercises.update(position=F("position") + 1)
-            exercise.routine = target
-            exercise.position = 0
     elif action in ("up", "down"):
         siblings = list(exercise.routine.exercises.filter(archived=False))
         if exercise in siblings:
@@ -452,17 +492,6 @@ def exercise_update(request, pk):
             )
     exercise.save()
     return redirect("exercise", pk=exercise.pk)
-
-
-@require_POST
-def prefs_update(request):
-    prefs = Prefs.get()
-    try:
-        prefs.weekly_target = min(7, max(1, int(request.POST.get("weekly_target", ""))))
-        prefs.save()
-    except ValueError:
-        pass
-    return redirect("activity")
 
 
 # --- offline support ---------------------------------------------------------------

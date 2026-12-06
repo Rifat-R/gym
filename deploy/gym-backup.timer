@@ -1,9 +1,9 @@
-# /etc/systemd/system/gym-backup.timer
+# User timer: ~/.config/systemd/user/gym-backup.timer
 [Unit]
-Description=Nightly gym log backup
+Description=Nightly gym log database backup
 
 [Timer]
-OnCalendar=*-*-* 03:30:00
+OnCalendar=*-*-* 03:30
 Persistent=true
 
 [Install]

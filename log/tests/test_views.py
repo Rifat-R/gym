@@ -33,7 +33,7 @@ def today():
     return timezone.localdate()
 
 
-@pytest.mark.parametrize("url", ["/", "/activity/", "/review/", "/r/1/", "/e/1/"])
+@pytest.mark.parametrize("url", ["/", "/review/", "/r/1/", "/e/1/", "/e/1/edit/"])
 def test_pages_need_login(client, db, url):
     response = client.get(url)
     assert response.status_code == 302
@@ -55,7 +55,7 @@ def test_service_worker_and_manifest_are_public(client, db):
 
 
 def test_pages_render(auth, exercise):
-    for url in ["/", "/activity/", "/review/", f"/r/{exercise.routine_id}/", f"/e/{exercise.pk}/"]:
+    for url in ["/", "/review/", f"/r/{exercise.routine_id}/", f"/e/{exercise.pk}/"]:
         assert auth.get(url).status_code == 200, url
 
 
@@ -77,7 +77,7 @@ def test_add_set_creates_one_session_per_day(auth, exercise):
     assert "59kg × 11" in r.content.decode()
     # it is now what "last time" shows tomorrow, and the day counts on the grid
     assert list(exercise.timeline())[-1] == entry
-    assert "went" in auth.get("/activity/").content.decode()
+    assert "went" in auth.get("/").content.decode()
 
 
 def test_same_client_id_is_stored_once(auth, exercise):
@@ -154,11 +154,10 @@ def test_review_confirm_and_fix(auth, exercise):
 
 def test_manage_exercise(auth, exercise):
     url = f"/e/{exercise.pk}/update/"
-    auth.post(url, {"action": "rename", "name": "chest press (seat 4)"})
     auth.post(url, {"action": "note", "text": "2 week break"})
     auth.post(url, {"action": "archive"})
     exercise.refresh_from_db()
-    assert exercise.name == "chest press (seat 4)" and exercise.archived
+    assert exercise.archived
     note = exercise.entries.get(kind=Entry.NOTE)
     assert note.raw == "2 week break" and note.date == today()
     assert "Archived exercises (1)" in auth.get(f"/r/{exercise.routine_id}/").content.decode()
@@ -166,13 +165,14 @@ def test_manage_exercise(auth, exercise):
 
 def test_typing_a_new_exercise_adds_it_on_top_and_opens_it(auth, exercise):
     url = f"/r/{exercise.routine_id}/exercises/"
-    response = auth.post(url, {"name": "  incline   bench "})
-    new = Exercise.objects.get(name="incline bench")
-    assert new.position == 0
+    response = auth.post(url, {"name": "  incline   bench ", "note": " seat 4 "})
+    new = Exercise.objects.get(name="Incline bench")  # first letter capitalised
+    assert new.position == 0 and new.notes == "seat 4"
     assert response.url == f"/r/{exercise.routine_id}/?open={new.pk}#ex-{new.pk}"
     html = auth.get(response.url).content.decode()
     assert f'id="ex-{new.pk}" data-exercise="{new.pk}" data-name="incline bench" open' in html
     assert "New exercise" in html
+    assert '<p class="setup">seat 4</p>' in html
 
     # The day being backfilled is kept.
     day = (today() - timedelta(days=1)).isoformat()
@@ -194,6 +194,43 @@ def test_typing_an_existing_name_picks_it_instead_of_adding_a_second(auth, exerc
 
     assert auth.post(url, {"name": "   "}).url == f"/r/{exercise.routine_id}/"
     assert Exercise.objects.count() == 1
+
+
+def test_edit_changes_name_note_and_day(auth, exercise):
+    legs = Routine.objects.create(name="Leg day", position=1)
+    url = f"/e/{exercise.pk}/edit/"
+    page = auth.get(url + "?from=session").content.decode()
+    assert 'value="chest press"' in page and 'name="from" value="session"' in page
+
+    response = auth.post(url, {"name": " Chest  press ", "notes": "Setting 4\r\nhttps://example.com/form", "routine": exercise.routine_id})
+    assert response.url == f"/e/{exercise.pk}/"
+    exercise.refresh_from_db()
+    assert (exercise.name, exercise.notes) == ("Chest press", "Setting 4\nhttps://example.com/form")
+    card = auth.get(f"/r/{exercise.routine_id}/").content.decode()
+    assert 'Setting 4<br><a href="https://example.com/form"' in card
+    assert "Edit name or note" in card
+
+    # From the session page, saving goes back to the card, on the day it moved to.
+    response = auth.post(url, {"name": "Chest press", "notes": "", "routine": legs.pk, "from": "session"})
+    assert response.url == f"/r/{legs.pk}/?open={exercise.pk}#ex-{exercise.pk}"
+    exercise.refresh_from_db()
+    assert exercise.routine_id == legs.pk and exercise.notes == ""
+
+
+def test_edit_refuses_an_empty_or_taken_name(auth, exercise):
+    other = Exercise.objects.create(routine=exercise.routine, name="Dips", position=1)
+    url = f"/e/{other.pk}/edit/"
+
+    response = auth.post(url, {"name": "CHEST PRESS", "notes": "keep me", "routine": exercise.routine_id})
+    assert response.status_code == 400
+    html = response.content.decode()
+    assert "already has an exercise called CHEST PRESS" in html and "keep me" in html
+    assert auth.post(url, {"name": "  ", "routine": exercise.routine_id}).status_code == 400
+    other.refresh_from_db()
+    assert other.name == "Dips" and other.notes == ""
+
+    # Its own name in another letter case is fine.
+    assert auth.post(url, {"name": "dips", "routine": exercise.routine_id}).status_code == 302
 
 
 def test_home_offers_to_start_then_to_continue(auth, exercise):
@@ -234,6 +271,23 @@ def test_session_page_puts_the_exercise_in_hand_first_and_open(auth, exercise):
     assert auth.get(f"/r/{routine.pk}/?open=abc").status_code == 200
 
 
-def test_weekly_target_can_be_changed(auth, db):
-    auth.post("/prefs/", {"weekly_target": "4"})
-    assert "of 4 gym days" in auth.get("/activity/").content.decode()
+def test_home_is_the_only_page_and_shows_just_the_grid(auth, exercise):
+    html = auth.get("/").content.decode()
+    assert 'id="month"' in html and "Start session" in html
+    assert "in a row" not in html and "This week" not in html and "Activity" not in html
+    assert auth.get("/activity/").status_code == 404
+
+
+def test_grid_arrows_show_another_month_without_reloading_the_page(auth, exercise):
+    old = Entry.objects.create(exercise=exercise, kind=Entry.SESSION, date="2026-03-10", position=9)
+    SetEntry.objects.create(entry=old, weight_kg=60, reps=8)
+
+    part = auth.get("/?m=2026-03", headers={"HX-Request": "true"}).content.decode()
+    assert part.lstrip().startswith('<section class="month"') and "March 2026" in part
+    assert "10 March, gym day" in part and "1 gym day in March" in part
+    assert "?m=2026-02" in part and "?m=2026-04" in part
+
+    # Without htmx the same link is a normal page with that month on it.
+    page = auth.get("/?m=2026-03").content.decode()
+    assert "March 2026" in page and "Start session" in page
+    assert auth.get("/?m=nonsense").status_code == 404

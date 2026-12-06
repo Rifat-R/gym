@@ -1,9 +1,11 @@
 {% load gym %}
 <form class="set-edit" hx-post="{% url 'set_edit' s.id %}" hx-target="#sets-{{ s.entry_id }}" hx-swap="outerHTML">
-  <input name="weight" value="{{ s.weight_kg|num }}" inputmode="decimal" placeholder="kg" aria-label="Weight in kg" autocomplete="off">
-  <input name="reps" value="{{ s.reps|num }}" inputmode="decimal" placeholder="reps" aria-label="Reps" autocomplete="off">
-  <input name="note" value="{{ s.note }}" placeholder="note" aria-label="Note" autocomplete="off">
-  <button class="primary">Save</button>
-  <button type="button" class="danger" hx-post="{% url 'set_delete' s.id %}" hx-target="#sets-{{ s.entry_id }}" hx-swap="outerHTML" hx-confirm="Delete this set?">Delete</button>
-  <button type="button" hx-get="{% url 'entry_sets' s.entry_id %}" hx-target="#sets-{{ s.entry_id }}" hx-swap="outerHTML">Cancel</button>
+  <div><label for="ew-{{ s.id }}">Weight (kg)</label><input id="ew-{{ s.id }}" name="weight" value="{{ s.weight_kg|num }}" inputmode="decimal" placeholder="BW" autocomplete="off" enterkeyhint="done"></div>
+  <div><label for="er-{{ s.id }}">Reps</label><input id="er-{{ s.id }}" name="reps" value="{{ s.reps|num }}" inputmode="decimal" autocomplete="off" enterkeyhint="done"></div>
+  <div class="wide"><label for="en-{{ s.id }}">Note</label><input id="en-{{ s.id }}" name="note" value="{{ s.note }}" maxlength="300" autocomplete="off" enterkeyhint="done"></div>
+  <div class="wide actions">
+    <button class="primary">Save</button>
+    <button type="button" hx-get="{% url 'entry_sets' s.entry_id %}" hx-target="#sets-{{ s.entry_id }}" hx-swap="outerHTML">Cancel</button>
+    <button type="button" class="danger" hx-post="{% url 'set_delete' s.id %}" hx-target="#sets-{{ s.entry_id }}" hx-swap="outerHTML" hx-confirm="Delete this set?">Delete</button>
+  </div>
 </form>

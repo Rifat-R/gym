@@ -138,6 +138,9 @@ AXES_RESET_ON_SUCCESS = True
 
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    # Someone typing http:// gets sent to https:// by the app itself, so this
+    # does not depend on the "Always Use HTTPS" switch in Cloudflare.
+    SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
     SECURE_CONTENT_TYPE_NOSNIFF = True
 

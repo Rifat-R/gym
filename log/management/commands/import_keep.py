@@ -6,6 +6,7 @@ from django.db import transaction
 from log import keep
 from log.models import Entry, Exercise, Routine, SetEntry
 from log.parsing import parse_line, review_reason, sure_weights
+from log.tidy import tidy
 
 
 def fmt(sets):
@@ -40,7 +41,8 @@ class Command(BaseCommand):
         parsed_notes = []
         for note in notes:
             rows = []
-            stats = dict(exercises=len(note.sections), sessions=0, sets=0, markers=0, flagged=0, no_reps=0)
+            names = {tidy(section.name)[0].lower() for section in note.sections}
+            stats = dict(exercises=len(names), sessions=0, sets=0, markers=0, flagged=0, no_reps=0)
             for section in note.sections:
                 known = sure_weights(i.text for i in section.sessions)
                 items = []
@@ -84,6 +86,11 @@ class Command(BaseCommand):
             f" {totals['markers']:>8} {totals['no_reps']:>8} {totals['flagged']:>8}"
         )
         for note, rows, _s in parsed_notes:
+            renamed = [(sec.name, *tidy(sec.name)) for sec, _items in rows if tidy(sec.name)[0] != sec.name]
+            if renamed:
+                w(f"\n{note.routine}: names tidied")
+                for header, name, remark in renamed:
+                    w(f"  {header}  ->  {name}" + (f"   [note: {remark}]" if remark else ""))
             if note.remarks:
                 w(f"\n{note.routine}: free-standing remarks kept as routine notes:")
                 for r in note.remarks:
@@ -106,13 +113,46 @@ class Command(BaseCommand):
             routine.notes = "\n".join(note.remarks)
             routine.save(update_fields=["notes"])
 
-        for ex_position, (section, items) in enumerate(rows):
-            exercise, created = Exercise.objects.get_or_create(
-                routine=routine, name=section.name, defaults={"position": ex_position}
+        # Headers with the same clean name are one exercise. The notes list
+        # the newest exercise first, so the block further down is the older
+        # one and its lines go first.
+        groups = {}
+        for section, items in rows:
+            name, remark = tidy(section.name)
+            group = groups.setdefault(name.lower(), {"name": name, "notes": remark, "headers": [], "blocks": []})
+            group["headers"].append(section.name)
+            group["blocks"].insert(0, items)
+            group["notes"] = group["notes"] or remark
+
+        existing = list(routine.exercises.all())
+        for ex_position, group in enumerate(groups.values()):
+            headers = group["headers"]
+            # Find the exercise by the headers it was imported from, so a
+            # rename in the app survives a re-import. Rows from before the
+            # names were tidied have no stored headers and still carry the
+            # header as their name.
+            matches = [
+                ex for ex in existing
+                if set(ex.imported_names) & set(headers) or (not ex.imported_names and ex.name in headers)
+            ]
+            exercise = matches[0] if matches else next(
+                (ex for ex in existing if ex.name.lower() == group["name"].lower()), None
             )
+            if exercise is None:
+                exercise = Exercise(routine=routine, name=group["name"], notes=group["notes"], position=ex_position)
+            elif exercise.name in headers:
+                # Never renamed by hand: take the clean name and note.
+                exercise.name = group["name"]
+                exercise.notes = exercise.notes or group["notes"]
+            exercise.imported_names = headers
+            exercise.save()
+            for other in matches[1:]:
+                absorb(exercise, other)
+                existing.remove(other)
+
             # Imported lines sit before anything logged in the app.
             entries, set_rows = [], []
-            for n, (item, sets, reason) in enumerate(items):
+            for n, (item, sets, reason) in enumerate(i for block in group["blocks"] for i in block):
                 entry = Entry(
                     exercise=exercise,
                     position=n,
@@ -129,10 +169,32 @@ class Command(BaseCommand):
                 for entry, sets in zip(entries, set_rows)
                 for i, s in enumerate(sets)
             )
-            if not created:
-                # Keep app-logged entries after the re-imported ones.
-                offset = len(entries)
-                for e in exercise.entries.filter(date__isnull=False).order_by("date", "position"):
-                    e.position = offset
-                    e.save(update_fields=["position"])
-                    offset += 1
+            # Keep app-logged entries after the re-imported ones.
+            offset = len(entries)
+            for e in exercise.entries.filter(date__isnull=False).order_by("date", "position"):
+                e.position = offset
+                e.save(update_fields=["position"])
+                offset += 1
+
+
+def absorb(exercise, other):
+    """Move what was logged in the app under `other` to `exercise`, then
+    remove `other`. Two sessions on the same day become one."""
+    for entry in other.entries.filter(date__isnull=False).order_by("date", "position"):
+        same_day = (
+            exercise.entries.filter(kind=Entry.SESSION, date=entry.date).first()
+            if entry.kind == Entry.SESSION
+            else None
+        )
+        if same_day is None:
+            entry.exercise = exercise
+            entry.save(update_fields=["exercise"])
+            continue
+        position = same_day.sets.count()
+        for s in entry.sets.all():
+            s.entry = same_day
+            s.position = position
+            s.save(update_fields=["entry", "position"])
+            position += 1
+        entry.delete()
+    other.delete()

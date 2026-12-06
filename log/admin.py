@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Entry, Exercise, Prefs, Routine, SetEntry
+from .models import Entry, Exercise, Routine, SetEntry
 
 
 class SetInline(admin.TabularInline):
@@ -28,5 +28,3 @@ class EntryAdmin(admin.ModelAdmin):
     search_fields = ["raw", "exercise__name"]
     inlines = [SetInline]
 
-
-admin.site.register(Prefs)

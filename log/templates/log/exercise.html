@@ -3,25 +3,20 @@
 {% block title %}{{ exercise.name }} · Gym log{% endblock %}
 {% block content %}
 <p class="crumb"><a href="{% url 'routine' exercise.routine_id %}">‹ {{ exercise.routine.name }}</a></p>
-<h1>{{ exercise.name|urlize }}{% if exercise.archived %} <span class="tag">archived</span>{% endif %}</h1>
-<p class="muted">{{ session_count }} session{{ session_count|pluralize }}{% if best %} · heaviest {{ best|setfmt }}{% endif %}</p>
+<div class="page-head">
+  <h1>{{ exercise.name }}{% if exercise.archived %} <span class="tag">archived</span>{% endif %}</h1>
+  <a class="btn" href="{% url 'exercise_edit' exercise.pk %}">Edit</a>
+</div>
+<p class="session-meta">{{ session_count }} session{{ session_count|pluralize }}{% if best %} · heaviest {{ best|setfmt }}{% endif %}</p>
+{% if exercise.notes %}<p class="setup">{{ exercise.notes|urlize|linebreaksbr }}</p>{% endif %}
 
 <details class="manage">
-  <summary>Rename, move, archive, add a note</summary>
-  <form method="post" action="{% url 'exercise_update' exercise.pk %}">
-    {% csrf_token %}<input type="hidden" name="action" value="rename">
-    <input name="name" value="{{ exercise.name }}" aria-label="Name" required>
-    <button>Rename</button>
-  </form>
-  <form method="post" action="{% url 'exercise_update' exercise.pk %}">
+  <summary>Reorder, archive, or mark a break</summary>
+  <form method="post" action="{% url 'exercise_update' exercise.pk %}" class="mark">
     {% csrf_token %}<input type="hidden" name="action" value="note">
-    <input name="text" placeholder="e.g. 2 week break, seat now 4" aria-label="Note for the timeline" required>
-    <button>Add note</button>
-  </form>
-  <form method="post" action="{% url 'exercise_update' exercise.pk %}">
-    {% csrf_token %}<input type="hidden" name="action" value="move">
-    <select name="routine" aria-label="Routine">{% for r in routines %}<option value="{{ r.pk }}"{% if r.pk == exercise.routine_id %} selected{% endif %}>{{ r.name }}</option>{% endfor %}</select>
-    <button>Move</button>
+    <label for="mark-text">Line to add to the history</label>
+    <input id="mark-text" name="text" maxlength="300" placeholder="e.g. 2 week break" autocomplete="off" required>
+    <button>Add to history</button>
   </form>
   <form method="post" action="{% url 'exercise_update' exercise.pk %}" class="row">
     {% csrf_token %}

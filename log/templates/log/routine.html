@@ -9,7 +9,7 @@
 </div>
 <p class="session-meta"><span id="session-day">{% if is_today %}Today, {% endif %}{{ day|date:"D j M" }}</span> · <span id="session-count">{% if set_total %}{{ done_count }} exercise{{ done_count|pluralize }} · {{ set_total }} set{{ set_total|pluralize }}{% else %}No sets yet{% endif %}</span></p>
 {% if explicit and not is_today %}
-<p class="banner info">Logging for {{ day|date:"l j F Y" }}. <a href="{% url 'routine' routine.pk %}">Back to today</a></p>
+<p class="banner info"><span>Logging for {{ day|date:"l j F Y" }}.</span> <a href="{% url 'routine' routine.pk %}">Back to today</a></p>
 {% endif %}
 {% if routine.notes %}<p class="remark">{{ routine.notes|linebreaksbr }}</p>{% endif %}
 
@@ -18,7 +18,13 @@
   {% if explicit %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">{% endif %}
   <label for="exercise-filter">Pick an exercise</label>
   <input id="exercise-filter" name="name" type="search" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Search, or type a new one">
-  <button id="add-exercise" hidden>Add “<span></span>” as a new exercise</button>
+  <div id="add-new" hidden>
+    <div id="new-note-wrap">
+      <label for="new-note">Note for the new exercise (optional)</label>
+      <input id="new-note" name="note" maxlength="2000" autocomplete="off" enterkeyhint="done" placeholder="e.g. seat 4">
+    </div>
+    <button id="add-exercise">Add “<span></span>” as a new exercise</button>
+  </div>
   <p id="find-status" class="muted" role="status" hidden></p>
 </form>
 
@@ -31,6 +37,7 @@
     <span class="last" data-last="{% if ex.previous %}Last {% for s in ex.previous.sets.all %}{{ s|setshort }}{% if not forloop.last %} · {% endif %}{% empty %}{{ ex.previous.raw }}{% endfor %}{% else %}New exercise{% endif %}">{% if ex.current %}Today {% for s in ex.current.sets.all %}{{ s|setshort }}{% if not forloop.last %} · {% endif %}{% endfor %}{% elif ex.previous %}Last {% for s in ex.previous.sets.all %}{{ s|setshort }}{% if not forloop.last %} · {% endif %}{% empty %}{{ ex.previous.raw }}{% endfor %}{% else %}New exercise{% endif %}</span>
   </summary>
   <div class="body">
+    {% if ex.notes %}<p class="setup">{{ ex.notes|urlize|linebreaksbr }}</p>{% endif %}
     {% if ex.previous %}
     <p class="label">Last time <span class="muted">{% if ex.previous.date %}{{ ex.previous.date|date:"D j M" }}{% else %}from your notes{% endif %}</span></p>
     <ul class="prev">
@@ -45,15 +52,16 @@
       <div class="field">
         <label for="w-{{ ex.id }}">Weight (kg)</label>
         <button type="button" class="step" data-field="weight" data-dir="-1" aria-label="Lighter">−</button>
-        <input id="w-{{ ex.id }}" name="weight" inputmode="decimal" autocomplete="off" placeholder="BW">
+        <input id="w-{{ ex.id }}" name="weight" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="BW">
         <button type="button" class="step" data-field="weight" data-dir="1" aria-label="Heavier">+</button>
       </div>
       <div class="field">
         <label for="r-{{ ex.id }}">Reps</label>
         <button type="button" class="step" data-field="reps" data-dir="-1" aria-label="Fewer reps">−</button>
-        <input id="r-{{ ex.id }}" name="reps" inputmode="decimal" autocomplete="off">
+        <input id="r-{{ ex.id }}" name="reps" inputmode="decimal" autocomplete="off" enterkeyhint="done">
         <button type="button" class="step" data-field="reps" data-dir="1" aria-label="More reps">+</button>
       </div>
+      <p class="error set-error" role="alert" hidden></p>
       <details class="note">
         <summary>Add a note to this set</summary>
         <label for="n-{{ ex.id }}">Note</label>
@@ -61,7 +69,7 @@
       </details>
       <button type="submit" class="primary big">Log set</button>
     </form>
-    <a class="more" href="{% url 'exercise' ex.id %}">History and settings</a>
+    <p class="more"><a href="{% url 'exercise_edit' ex.id %}?from=session{% if explicit %}&amp;date={{ day|date:'Y-m-d' }}{% endif %}">{% if ex.notes %}Edit name or note{% else %}Edit name, add a note{% endif %}</a><a href="{% url 'exercise' ex.id %}">History</a></p>
   </div>
 </details>
 {% endfor %}
@@ -79,7 +87,7 @@
 {% if archived %}
 <details class="aside">
   <summary>Archived exercises ({{ archived|length }})</summary>
-  <ul>{% for ex in archived %}<li><a href="{% url 'exercise' ex.id %}">{{ ex.name }}</a></li>{% endfor %}</ul>
+  <ul class="links">{% for ex in archived %}<li><a href="{% url 'exercise' ex.id %}">{{ ex.name }}</a></li>{% endfor %}</ul>
 </details>
 {% endif %}
 {% endblock %}

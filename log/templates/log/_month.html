@@ -1,14 +1,14 @@
-<section class="month">
+<section class="month" id="month">
   <header>
-    <a class="nav" href="{% url 'activity' %}?m={{ prev_month }}" aria-label="Previous month">‹</a>
+    <a class="nav" href="{% url 'home' %}?m={{ prev_month }}" hx-get="{% url 'home' %}?m={{ prev_month }}" hx-target="#month" hx-swap="outerHTML" aria-label="Previous month">‹</a>
     <h2>{{ month_start|date:"F Y" }}</h2>
-    {% if next_month %}<a class="nav" href="{% url 'activity' %}?m={{ next_month }}" aria-label="Next month">›</a>{% else %}<span class="nav"></span>{% endif %}
+    {% if next_month %}<a class="nav" href="{% url 'home' %}?m={{ next_month }}" hx-get="{% url 'home' %}?m={{ next_month }}" hx-target="#month" hx-swap="outerHTML" aria-label="Next month">›</a>{% else %}<span class="nav"></span>{% endif %}
   </header>
   <div class="grid">
     <span class="dow">M</span><span class="dow">T</span><span class="dow">W</span><span class="dow">T</span><span class="dow">F</span><span class="dow">S</span><span class="dow">S</span>
     {% for week in weeks %}{% for c in week %}
-    {% if c.went %}<button type="button" class="cell went{% if not c.in_month %} out{% endif %}{% if c.today %} today{% endif %}" hx-get="{% url 'day' c.date|date:'Y-m-d' %}" hx-target="#day" aria-label="{{ c.date|date:'j F' }}, gym day">{{ c.date.day }}</button>
-    {% else %}<span class="cell{% if not c.in_month %} out{% endif %}{% if c.today %} today{% endif %}{% if c.future %} future{% endif %}">{{ c.date.day }}</span>{% endif %}
+    {% if c.went and c.in_month %}<button type="button" class="cell went{% if c.today %} today{% endif %}" hx-get="{% url 'day' c.date|date:'Y-m-d' %}" hx-target="#day" aria-label="{{ c.date|date:'j F' }}, gym day">{{ c.date.day }}</button>
+    {% else %}<span class="cell{% if not c.in_month %} out{% endif %}{% if c.went %} went{% endif %}{% if c.today and c.in_month %} today{% endif %}{% if c.future %} future{% endif %}"{% if not c.in_month %} aria-hidden="true"{% endif %}>{{ c.date.day }}</span>{% endif %}
     {% endfor %}{% endfor %}
   </div>
   <p class="muted">{{ month_count }} gym day{{ month_count|pluralize }} in {{ month_start|date:"F" }}</p>
