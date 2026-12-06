@@ -1,0 +1,22 @@
+{% extends "log/base.html" %}
+{% block title %}Review · Gym log{% endblock %}
+{% block content %}
+<h1>Lines to review</h1>
+<p class="muted">These lines from your notes had a typo, so the reading is a guess. Tap a set to fix it, then confirm.</p>
+{% for e in entries %}
+<article class="card review" id="review-{{ e.id }}">
+  <header><a href="{% url 'exercise' e.exercise_id %}">{{ e.exercise.name }}</a> <span class="muted">{{ e.exercise.routine.name }}</span></header>
+  <p class="rawline">{{ e.raw }}</p>
+  <p class="muted">{{ e.review_reason }}. Read as:</p>
+  {% include "log/_sets.html" with entry=e %}
+  <form class="inline-add" hx-post="{% url 'entry_add_set' e.id %}" hx-target="#sets-{{ e.id }}" hx-swap="outerHTML" hx-on::after-request="if(event.detail.successful) this.reset()">
+    <input name="weight" inputmode="decimal" placeholder="kg" aria-label="Weight in kg" autocomplete="off">
+    <input name="reps" inputmode="decimal" placeholder="reps" aria-label="Reps" autocomplete="off">
+    <button>Add set</button>
+  </form>
+  <button class="primary" hx-post="{% url 'entry_confirm' e.id %}" hx-target="#review-{{ e.id }}" hx-swap="outerHTML">Looks right</button>
+</article>
+{% empty %}
+<p>Nothing left to review.</p>
+{% endfor %}
+{% endblock %}

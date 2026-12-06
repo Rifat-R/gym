@@ -1,0 +1,10 @@
+# /etc/systemd/system/gym-backup.timer
+[Unit]
+Description=Nightly gym log backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,15 @@
+# /etc/systemd/system/gym-web.service
+# Replace "pi" and /home/pi/gym-web with your user and checkout path.
+[Unit]
+Description=Gym log (gunicorn)
+After=network.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/gym-web
+ExecStart=/home/pi/gym-web/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 2 --access-logfile -
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

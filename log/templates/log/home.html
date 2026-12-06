@@ -1,0 +1,31 @@
+{% extends "log/base.html" %}
+{% block content %}
+{% include "log/_streak.html" %}
+
+{% if routines %}
+<section class="start">
+  {% for r in current %}{% if forloop.first %}
+  <a class="btn primary big" href="{% url 'routine' r.pk %}">Continue {{ r.name }}</a>
+  <p class="start-meta">Today so far: {{ r.today.n_exercises }} exercise{{ r.today.n_exercises|pluralize }} · {{ r.today.n_sets }} set{{ r.today.n_sets|pluralize }}</p>
+  {% endif %}{% endfor %}
+  <details class="chooser">
+    <summary>
+      <span class="btn{% if not current %} primary big{% endif %} closed">{% if current %}Start another day{% else %}Start session{% endif %}</span>
+      <span class="opened"><span class="chooser-title">Which day are you training?</span><span class="cancel">Cancel</span></span>
+    </summary>
+    <nav class="days" aria-label="Days">
+      {% for r in routines %}
+      <a class="day" href="{% url 'routine' r.pk %}" data-warm>
+        <span class="day-name">{{ r.name }}</span>
+        <span class="day-meta">{% if r.today %}{{ r.today.n_sets }} set{{ r.today.n_sets|pluralize }} today{% elif r.last_done %}Last on {{ r.last_done|date:"D j M" }}{% else %}{{ r.exercise_count }} exercise{{ r.exercise_count|pluralize }}{% endif %}</span>
+      </a>
+      {% endfor %}
+    </nav>
+  </details>
+</section>
+{% else %}
+<p class="banner info">No days yet. Import your notes with <code>./run.sh import</code>, or add a routine in the <a href="/admin/">admin</a>.</p>
+{% endif %}
+
+{% include "log/_month.html" %}
+{% endblock %}

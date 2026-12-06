@@ -1,0 +1,13 @@
+{% extends "log/base.html" %}
+{% block title %}Log in · Gym log{% endblock %}
+{% block content %}
+<form method="post" class="login">
+  {% csrf_token %}
+  <h1>Gym log</h1>
+  {% if form.errors %}<p class="error">That username and password did not match.</p>{% endif %}
+  <label>Username <input name="username" autocomplete="username" autocapitalize="none" required autofocus></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="primary">Log in</button>
+</form>
+{% endblock %}

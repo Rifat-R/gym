@@ -1,0 +1,85 @@
+{% extends "log/base.html" %}
+{% load gym %}
+{% block title %}{{ routine.name }} · Gym log{% endblock %}
+{% block body_attrs %}data-day="{{ day|date:'Y-m-d' }}"{% if explicit %} data-explicit="1"{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ routine.name }}</h1>
+  <a class="btn" href="{% url 'home' %}">Finish session</a>
+</div>
+<p class="session-meta"><span id="session-day">{% if is_today %}Today, {% endif %}{{ day|date:"D j M" }}</span> · <span id="session-count">{% if set_total %}{{ done_count }} exercise{{ done_count|pluralize }} · {{ set_total }} set{{ set_total|pluralize }}{% else %}No sets yet{% endif %}</span></p>
+{% if explicit and not is_today %}
+<p class="banner info">Logging for {{ day|date:"l j F Y" }}. <a href="{% url 'routine' routine.pk %}">Back to today</a></p>
+{% endif %}
+{% if routine.notes %}<p class="remark">{{ routine.notes|linebreaksbr }}</p>{% endif %}
+
+<form class="find" id="find" method="post" action="{% url 'exercise_create' routine.pk %}">
+  {% csrf_token %}
+  {% if explicit %}<input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">{% endif %}
+  <label for="exercise-filter">Pick an exercise</label>
+  <input id="exercise-filter" name="name" type="search" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Search, or type a new one">
+  <button id="add-exercise" hidden>Add “<span></span>” as a new exercise</button>
+  <p id="find-status" class="muted" role="status" hidden></p>
+</form>
+
+<div id="exercises">
+{% for ex in exercises %}
+<details class="card{% if ex.set_count %} done{% endif %}" name="exercise" id="ex-{{ ex.id }}" data-exercise="{{ ex.id }}" data-name="{{ ex.name|lower }}"{% if ex.is_open %} open{% endif %}>
+  <summary>
+    <span class="name">{{ ex.name }}</span>
+    <span class="badge"{% if not ex.set_count %} hidden{% endif %}>{{ ex.set_count }} set{{ ex.set_count|pluralize }}</span>
+    <span class="last" data-last="{% if ex.previous %}Last {% for s in ex.previous.sets.all %}{{ s|setshort }}{% if not forloop.last %} · {% endif %}{% empty %}{{ ex.previous.raw }}{% endfor %}{% else %}New exercise{% endif %}">{% if ex.current %}Today {% for s in ex.current.sets.all %}{{ s|setshort }}{% if not forloop.last %} · {% endif %}{% endfor %}{% elif ex.previous %}Last {% for s in ex.previous.sets.all %}{{ s|setshort }}{% if not forloop.last %} · {% endif %}{% empty %}{{ ex.previous.raw }}{% endfor %}{% else %}New exercise{% endif %}</span>
+  </summary>
+  <div class="body">
+    {% if ex.previous %}
+    <p class="label">Last time <span class="muted">{% if ex.previous.date %}{{ ex.previous.date|date:"D j M" }}{% else %}from your notes{% endif %}</span></p>
+    <ul class="prev">
+      {% for s in ex.previous.sets.all %}<li>{{ s|setfmt }}{% if s.note %} <small>{{ s.note }}</small>{% endif %}</li>{% empty %}<li class="muted">{{ ex.previous.raw }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    <p class="label today-head">{% if is_today %}Today{% else %}{{ day|date:"D j M" }}{% endif %} <span class="muted">tap a set to change it</span></p>
+    <div class="today" id="today-{{ ex.id }}" data-date="{{ day|date:'Y-m-d' }}">{% if ex.current %}{% include "log/_sets.html" with entry=ex.current %}{% endif %}</div>
+    <ul class="pending" data-exercise="{{ ex.id }}"></ul>
+    <form class="add-set" data-exercise="{{ ex.id }}" data-last="{{ ex.last_json }}" data-ladder="{{ ex.ladder_json }}">
+      <p class="label setno">Set <span data-setno>{{ ex.set_count|add:1 }}</span></p>
+      <div class="field">
+        <label for="w-{{ ex.id }}">Weight (kg)</label>
+        <button type="button" class="step" data-field="weight" data-dir="-1" aria-label="Lighter">−</button>
+        <input id="w-{{ ex.id }}" name="weight" inputmode="decimal" autocomplete="off" placeholder="BW">
+        <button type="button" class="step" data-field="weight" data-dir="1" aria-label="Heavier">+</button>
+      </div>
+      <div class="field">
+        <label for="r-{{ ex.id }}">Reps</label>
+        <button type="button" class="step" data-field="reps" data-dir="-1" aria-label="Fewer reps">−</button>
+        <input id="r-{{ ex.id }}" name="reps" inputmode="decimal" autocomplete="off">
+        <button type="button" class="step" data-field="reps" data-dir="1" aria-label="More reps">+</button>
+      </div>
+      <details class="note">
+        <summary>Add a note to this set</summary>
+        <label for="n-{{ ex.id }}">Note</label>
+        <input id="n-{{ ex.id }}" name="note" maxlength="300" autocomplete="off">
+      </details>
+      <button type="submit" class="primary big">Log set</button>
+    </form>
+    <a class="more" href="{% url 'exercise' ex.id %}">History and settings</a>
+  </div>
+</details>
+{% endfor %}
+</div>
+{% if not exercises %}<p class="muted">No exercises in {{ routine.name }} yet. Type a name above to add the first one.</p>{% endif %}
+
+<details class="aside">
+  <summary>Log a different day</summary>
+  <form method="get" class="daypick">
+    <label for="day">Day</label>
+    <input id="day" type="date" name="date" value="{{ day|date:'Y-m-d' }}" onchange="this.form.submit()">
+    <button>Go to that day</button>
+  </form>
+</details>
+{% if archived %}
+<details class="aside">
+  <summary>Archived exercises ({{ archived|length }})</summary>
+  <ul>{% for ex in archived %}<li><a href="{% url 'exercise' ex.id %}">{{ ex.name }}</a></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% endblock %}

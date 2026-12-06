@@ -1,0 +1,32 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1215" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f4f1" media="(prefers-color-scheme: light)">
+<title>{% block title %}Gym log{% endblock %}</title>
+<link rel="manifest" href="{% url 'manifest' %}">
+<link rel="icon" href="{% static 'log/icon.svg' %}">
+<link rel="stylesheet" href="{% static 'log/app.css' %}">
+<script src="{% static 'log/htmx.min.js' %}" defer></script>
+<script src="{% static 'log/app.js' %}" defer></script>
+</head>
+<body {% block body_attrs %}{% endblock %}>
+{% if user.is_authenticated %}
+<header class="top">
+  <nav>
+    <a href="{% url 'home' %}" class="brand">Gym log</a>
+    <a href="{% url 'activity' %}">Activity</a>
+    {% if review_count %}<a href="{% url 'review' %}">Review <span class="count">{{ review_count }}</span></a>{% endif %}
+  </nav>
+  <form method="post" action="{% url 'logout' %}" id="logout">{% csrf_token %}<button class="link">Log out</button></form>
+</header>
+{% endif %}
+<div id="sync" class="banner" hidden></div>
+<div id="stale" class="banner" hidden></div>
+<main>
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

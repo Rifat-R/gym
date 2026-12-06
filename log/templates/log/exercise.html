@@ -1,0 +1,53 @@
+{% extends "log/base.html" %}
+{% load gym %}
+{% block title %}{{ exercise.name }} · Gym log{% endblock %}
+{% block content %}
+<p class="crumb"><a href="{% url 'routine' exercise.routine_id %}">‹ {{ exercise.routine.name }}</a></p>
+<h1>{{ exercise.name|urlize }}{% if exercise.archived %} <span class="tag">archived</span>{% endif %}</h1>
+<p class="muted">{{ session_count }} session{{ session_count|pluralize }}{% if best %} · heaviest {{ best|setfmt }}{% endif %}</p>
+
+<details class="manage">
+  <summary>Rename, move, archive, add a note</summary>
+  <form method="post" action="{% url 'exercise_update' exercise.pk %}">
+    {% csrf_token %}<input type="hidden" name="action" value="rename">
+    <input name="name" value="{{ exercise.name }}" aria-label="Name" required>
+    <button>Rename</button>
+  </form>
+  <form method="post" action="{% url 'exercise_update' exercise.pk %}">
+    {% csrf_token %}<input type="hidden" name="action" value="note">
+    <input name="text" placeholder="e.g. 2 week break, seat now 4" aria-label="Note for the timeline" required>
+    <button>Add note</button>
+  </form>
+  <form method="post" action="{% url 'exercise_update' exercise.pk %}">
+    {% csrf_token %}<input type="hidden" name="action" value="move">
+    <select name="routine" aria-label="Routine">{% for r in routines %}<option value="{{ r.pk }}"{% if r.pk == exercise.routine_id %} selected{% endif %}>{{ r.name }}</option>{% endfor %}</select>
+    <button>Move</button>
+  </form>
+  <form method="post" action="{% url 'exercise_update' exercise.pk %}" class="row">
+    {% csrf_token %}
+    <button name="action" value="up">Move up</button>
+    <button name="action" value="down">Move down</button>
+    <button name="action" value="archive">{% if exercise.archived %}Unarchive{% else %}Archive{% endif %}</button>
+  </form>
+</details>
+
+<ol class="timeline">
+  {% for e in entries %}
+  {% ifchanged e.imported %}{% if e.imported %}<li class="divider">From your notes (no dates), newest first</li>{% endif %}{% endifchanged %}
+  {% if e.kind == "note" %}
+  <li class="marker" id="entry-{{ e.id }}">
+    <span>{{ e.raw }}</span>
+    <button class="link" hx-post="{% url 'entry_delete' e.id %}" hx-target="#entry-{{ e.id }}" hx-swap="outerHTML" hx-confirm="Delete this note?" aria-label="Delete note">×</button>
+  </li>
+  {% else %}
+  <li class="session{% if e.needs_review %} flagged{% endif %}" id="entry-{{ e.id }}"{% if e.imported %} title="{{ e.raw }}"{% endif %}>
+    {% if e.date %}<span class="when">{{ e.date|date:"D j M Y" }}</span>{% endif %}
+    {% include "log/_sets.html" with entry=e %}
+    {% if e.needs_review %}<span class="rawline">{{ e.raw }} <a href="{% url 'review' %}">review</a></span>{% endif %}
+  </li>
+  {% endif %}
+  {% empty %}
+  <li class="muted">Nothing logged yet.</li>
+  {% endfor %}
+</ol>
+{% endblock %}

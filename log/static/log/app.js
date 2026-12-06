@@ -1,0 +1,439 @@
+// Small amount of plain JS on top of the server-rendered pages:
+//  - outbox: a set is saved on the phone first and sent when there is signal
+//  - prefill and +/- buttons for the weight and reps boxes
+//  - the exercise search box on a session page
+//  - CSRF header for htmx, service worker registration
+(function () {
+  "use strict";
+
+  const QUEUE = "gym-outbox";
+  const REJECTED = "gym-rejected";
+  const PAGE_CACHE = "gym-pages-v1";
+  const body = document.body;
+
+  const read = (key) => {
+    try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; }
+  };
+  const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+  const cookie = (name) => {
+    const hit = document.cookie.split("; ").find((c) => c.startsWith(name + "="));
+    return hit ? decodeURIComponent(hit.slice(name.length + 1)) : "";
+  };
+  const pad = (n) => String(n).padStart(2, "0");
+  const localDay = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  // The day being logged: the one picked in the date box, otherwise the
+  // phone's own date (a saved offline copy of the page may be from yesterday).
+  const pageDay = () => (body.dataset.explicit ? body.dataset.day : localDay());
+  const label = (it) => `${it.weight ? it.weight + "kg" : "BW"} × ${it.reps || "?"}`;
+
+  function uuid() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+
+  // ---- outbox -------------------------------------------------------------
+
+  let state = "idle"; // idle | offline | login | error
+  let busy = false;
+
+  function renderPending() {
+    const queue = read(QUEUE);
+    const day = pageDay();
+    document.querySelectorAll("ul.pending").forEach((ul) => {
+      ul.textContent = "";
+      queue.filter((it) => it.exercise === ul.dataset.exercise && it.date === day).forEach((it) => {
+        const li = document.createElement("li");
+        li.append(label(it) + (it.note ? " " + it.note : ""));
+        const small = document.createElement("small");
+        small.textContent = "not sent yet";
+        const undo = document.createElement("button");
+        undo.type = "button";
+        undo.className = "link";
+        undo.textContent = "×";
+        undo.setAttribute("aria-label", "Remove this unsent set");
+        undo.addEventListener("click", () => {
+          write(QUEUE, read(QUEUE).filter((x) => x.id !== it.id));
+          renderPending();
+        });
+        li.append(small, undo);
+        ul.append(li);
+      });
+      if (ul.children.length) ul.closest("details").open = true;
+    });
+    updateCards();
+    renderStatus();
+  }
+
+  // ---- card summaries ---------------------------------------------------------
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const short = (w, r) => `${w || "BW"}×${r || "?"}`;
+
+  // The closed card says what was done today; the page head adds it all up.
+  function updateCards() {
+    const day = pageDay();
+    const queue = read(QUEUE);
+    let exercises = 0;
+    let sets = 0;
+    document.querySelectorAll("details.card[data-exercise]").forEach((card) => {
+      const id = card.dataset.exercise;
+      const done = Array.from(card.querySelectorAll(".today li[data-w]"), (li) => short(li.dataset.w, li.dataset.r))
+        .concat(queue.filter((it) => it.exercise === id && it.date === day).map((it) => short(it.weight, it.reps)));
+      const badge = card.querySelector(".badge");
+      const last = card.querySelector(".last");
+      const setno = card.querySelector("[data-setno]");
+      card.classList.toggle("done", done.length > 0);
+      badge.hidden = !done.length;
+      badge.textContent = plural(done.length, "set");
+      last.textContent = done.length ? "Today " + done.join(" · ") : last.dataset.last;
+      if (setno) setno.textContent = String(done.length + 1);
+      if (done.length) { exercises += 1; sets += done.length; }
+    });
+    const total = document.getElementById("session-count");
+    if (total) total.textContent = sets ? `${plural(exercises, "exercise")} · ${plural(sets, "set")}` : "No sets yet";
+  }
+
+  function renderStatus() {
+    const box = document.getElementById("sync");
+    if (!box) return;
+    const queue = read(QUEUE);
+    const rejected = read(REJECTED);
+    box.textContent = "";
+    box.hidden = !queue.length && !rejected.length;
+    box.className = "banner warn";
+    if (queue.length) {
+      const n = queue.length;
+      const what = `${n} set${n === 1 ? "" : "s"} saved on this phone`;
+      const p = document.createElement("div");
+      if (state === "login") {
+        p.append(`${what}. `);
+        const a = document.createElement("a");
+        a.href = "/login/?next=" + encodeURIComponent(location.pathname + location.search);
+        a.textContent = "Log in to send them";
+        p.append(a, ".");
+      } else if (state === "error") {
+        p.textContent = `${what}. The server had a problem; trying again shortly.`;
+      } else if (state === "offline") {
+        p.textContent = `${what}, waiting for signal.`;
+      } else {
+        p.textContent = `${what}, sending…`;
+      }
+      box.append(p);
+    }
+    if (rejected.length) {
+      const p = document.createElement("div");
+      p.textContent = "Not saved: " + rejected.map((r) => `${label(r)} (${r.reason})`).join(", ") + ".";
+      const ok = document.createElement("button");
+      ok.type = "button";
+      ok.textContent = "Dismiss";
+      ok.addEventListener("click", () => { write(REJECTED, []); renderStatus(); });
+      p.append(ok);
+      box.append(p);
+    }
+  }
+
+  function showSaved(item, html) {
+    const box = document.getElementById("today-" + item.exercise);
+    if (!box || box.dataset.date !== item.date) return;
+    box.innerHTML = html;
+    if (window.htmx) window.htmx.process(box);
+    updateCards();
+  }
+
+  // Keep the offline copy of this page in step with what the server now has,
+  // so a reload without signal still shows the sets that were sent.
+  let refreshTimer = null;
+  function refreshSavedCopy() {
+    if (!window.caches || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => {
+      try {
+        const response = await fetch(location.href, { credentials: "same-origin" });
+        if (response.ok && !response.redirected) {
+          (await caches.open(PAGE_CACHE)).put(location.href, response);
+        }
+      } catch (err) { /* no signal: the old copy stays */ }
+    }, 1000);
+  }
+
+  async function send(item) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      return await fetch("/sets/", {
+        method: "POST",
+        credentials: "same-origin",
+        redirect: "manual",
+        signal: ctl.signal,
+        headers: { "X-CSRFToken": cookie("csrftoken") },
+        body: new URLSearchParams({
+          client_id: item.id,
+          exercise: item.exercise,
+          date: item.date,
+          weight: item.weight,
+          reps: item.reps,
+          note: item.note,
+        }),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function flush() {
+    if (busy) return;
+    busy = true;
+    try {
+      for (;;) {
+        const item = read(QUEUE)[0];
+        if (!item) { state = "idle"; break; }
+        let response;
+        try {
+          response = await send(item);
+        } catch (err) {
+          state = "offline";
+          break;
+        }
+        // Bounced to the login page, or the CSRF cookie is gone.
+        if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+          state = "login";
+          break;
+        }
+        if (response.status >= 500) { state = "error"; break; }
+        write(QUEUE, read(QUEUE).filter((x) => x.id !== item.id));
+        if (response.ok) {
+          showSaved(item, await response.text());
+          refreshSavedCopy();
+        } else {
+          // The server understood and refused (bad number, deleted exercise).
+          // Retrying will not help, so tell the user instead of looping.
+          const reason = (await response.text()).slice(0, 80) || "refused";
+          write(REJECTED, read(REJECTED).concat([{ ...item, reason }]));
+        }
+        state = "idle";
+        renderPending();
+      }
+    } finally {
+      busy = false;
+      renderPending();
+    }
+  }
+
+  // ---- weight / reps boxes --------------------------------------------------
+
+  function countLogged(exercise) {
+    const box = document.getElementById("today-" + exercise);
+    const saved = box ? box.querySelectorAll("li[data-w]").length : 0;
+    const waiting = read(QUEUE).filter((it) => it.exercise === exercise && it.date === pageDay()).length;
+    return saved + waiting;
+  }
+
+  // Set n of today starts from set n of last time.
+  function prefill(form, justAdded) {
+    const last = JSON.parse(form.dataset.last || "[]");
+    const match = last[countLogged(form.dataset.exercise)];
+    if (match) {
+      form.elements.weight.value = match[0];
+      form.elements.reps.value = match[1];
+      return;
+    }
+    if (justAdded) return; // keep what was just typed
+    const box = document.getElementById("today-" + form.dataset.exercise);
+    const done = box ? box.querySelectorAll("li[data-w]") : [];
+    const from = done.length
+      ? [done[done.length - 1].dataset.w, done[done.length - 1].dataset.r]
+      : last[last.length - 1];
+    if (from) {
+      form.elements.weight.value = from[0];
+      form.elements.reps.value = from[1];
+    }
+  }
+
+  const number = (text) => parseFloat(String(text).replace(",", "."));
+  const isNumberOrEmpty = (text) => /^\d*([.,]\d+)?$/.test(text.trim());
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("button.step");
+    if (!button) return;
+    const form = button.closest("form");
+    const input = form.elements[button.dataset.field];
+    const dir = Number(button.dataset.dir);
+    const value = number(input.value) || 0;
+    if (button.dataset.field === "reps") {
+      input.value = String(Math.max(0, value + dir));
+      return;
+    }
+    // Step through the weights this exercise has actually used; machines
+    // rarely move in tidy 2.5kg steps.
+    const ladder = JSON.parse(form.dataset.ladder || "[]").map(Number);
+    let next = dir > 0
+      ? ladder.find((w) => w > value + 1e-9)
+      : ladder.slice().reverse().find((w) => w < value - 1e-9);
+    if (next === undefined) next = Math.max(0, value + dir * 2.5);
+    input.value = String(Math.round(next * 100) / 100);
+  });
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest("form.add-set");
+    if (!form) return;
+    event.preventDefault();
+    const weight = form.elements.weight;
+    const reps = form.elements.reps;
+    weight.classList.toggle("bad", !isNumberOrEmpty(weight.value));
+    reps.classList.toggle("bad", !isNumberOrEmpty(reps.value) || (!weight.value.trim() && !reps.value.trim()));
+    if (form.querySelector(".bad")) return;
+    write(QUEUE, read(QUEUE).concat([{
+      id: uuid(),
+      exercise: form.dataset.exercise,
+      date: pageDay(),
+      weight: weight.value.trim().replace(",", "."),
+      reps: reps.value.trim().replace(",", "."),
+      note: form.elements.note.value.trim(),
+    }]));
+    form.elements.note.value = "";
+    state = navigator.onLine === false ? "offline" : "idle";
+    renderPending();
+    prefill(form, true);
+    flush();
+  });
+
+  // ---- page start -------------------------------------------------------------
+
+  document.addEventListener("htmx:configRequest", (event) => {
+    event.detail.headers["X-CSRFToken"] = cookie("csrftoken");
+  });
+  document.addEventListener("htmx:afterRequest", (event) => {
+    if (event.detail.successful && event.detail.requestConfig.verb !== "get") refreshSavedCopy();
+  });
+  document.addEventListener("htmx:afterSettle", updateCards);
+
+  // ---- picking an exercise ------------------------------------------------------
+
+  const find = document.getElementById("find");
+  if (find) {
+    const box = find.elements.name;
+    const add = document.getElementById("add-exercise");
+    const status = document.getElementById("find-status");
+    const cards = Array.from(document.querySelectorAll("details.card[data-name]"));
+    const say = (text) => { status.textContent = text; status.hidden = !text; };
+
+    const apply = () => {
+      const typed = box.value.trim().replace(/\s+/g, " ");
+      const words = typed.toLowerCase().split(" ").filter(Boolean);
+      let shown = 0;
+      let exact = false;
+      cards.forEach((card) => {
+        const hit = words.every((w) => card.dataset.name.includes(w));
+        card.hidden = !hit;
+        if (hit) shown += 1;
+        if (card.dataset.name === typed.toLowerCase()) exact = true;
+      });
+      add.hidden = !typed || exact;
+      add.querySelector("span").textContent = typed;
+      say(typed && !shown ? "Nothing in this day matches yet." : "");
+      return shown;
+    };
+    box.addEventListener("input", apply);
+    box.addEventListener("search", apply); // the clear button of a search box
+
+    // Enter in the box picks: one match opens it, no match adds what was typed.
+    // Adding next to partial matches takes a tap on the button, so a slip of
+    // the thumb never makes a new exercise.
+    box.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const visible = cards.filter((card) => !card.hidden);
+      apply();
+      if (!box.value.trim()) return;
+      if (visible.length === 1) {
+        visible[0].open = true;
+        box.blur();
+      } else if (!visible.length) {
+        find.requestSubmit();
+      } else {
+        box.blur(); // several matches: put the keyboard away so they can be seen
+      }
+    });
+
+    find.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      apply();
+      if (add.hidden) return;
+      add.disabled = true;
+      try {
+        const response = await fetch(find.action, { method: "POST", body: new FormData(find), credentials: "same-origin" });
+        if (!response.ok) throw new Error(String(response.status));
+        location.assign(response.url);
+      } catch (err) {
+        add.disabled = false;
+        say("Could not add it: a new exercise needs a connection. Try again when you have signal.");
+      }
+    });
+
+    // Opening a card: fill the boxes from last time and keep the card in view
+    // (the one that was open above it has just closed).
+    cards.forEach((card) => {
+      card.addEventListener("toggle", () => {
+        if (!card.open) return;
+        const rect = card.getBoundingClientRect();
+        if (rect.top < 64 || rect.top > window.innerHeight * 0.6) {
+          card.scrollIntoView({ block: "start", behavior: "auto" });
+        }
+      });
+    });
+    const opened = cards.find((card) => card.open);
+    if (opened && /[?&]open=/.test(location.search)) opened.scrollIntoView({ block: "start" });
+  }
+
+  // Save the session pages while there is signal (at home, at the door), so
+  // they open in the gym even if they have never been visited on this phone.
+  // The service worker does the fetching, so leaving this page does not stop it.
+  function warm() {
+    const urls = Array.from(document.querySelectorAll("a[data-warm]"), (a) => a.href);
+    if (!urls.length || !navigator.serviceWorker) return;
+    if (navigator.onLine === false || (navigator.connection && navigator.connection.saveData)) return;
+    navigator.serviceWorker.ready.then((registration) => {
+      if (registration.active) registration.active.postMessage({ warm: urls });
+    });
+  }
+  setTimeout(warm, 500);
+
+  // A saved copy shown offline may have been rendered on an earlier day.
+  if (body.dataset.day && !body.dataset.explicit && body.dataset.day !== localDay()) {
+    document.querySelectorAll(".today").forEach((box) => {
+      box.textContent = "";
+      box.dataset.date = localDay();
+    });
+    const stale = document.getElementById("stale");
+    stale.hidden = false;
+    stale.className = "banner warn";
+    stale.textContent = `This copy of the page was saved on ${body.dataset.day}. "Last time" may be out of date until you have signal.`;
+    const shownDay = document.getElementById("session-day");
+    if (shownDay) shownDay.textContent = "Today";
+  }
+
+  renderPending();
+  document.querySelectorAll("form.add-set").forEach((form) => prefill(form, false));
+  flush();
+  window.addEventListener("online", flush);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) flush(); });
+  setInterval(flush, 30000);
+
+  const logout = document.getElementById("logout");
+  if (logout) {
+    logout.addEventListener("submit", () => {
+      if (window.caches) caches.delete(PAGE_CACHE);
+    });
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+})();

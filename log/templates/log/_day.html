@@ -1,0 +1,10 @@
+{% load gym %}
+<div class="daybox">
+  <p class="label">{{ day|date:"l j F Y" }}</p>
+  {% for e in entries %}
+  <p><a href="{% url 'exercise' e.exercise_id %}">{{ e.exercise.name }}</a> <span class="muted">{{ e.exercise.routine.name }}</span><br>
+  {% for s in e.sets.all %}{{ s|setfmt }}{% if s.note %} <small>{{ s.note }}</small>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+  {% empty %}
+  <p class="muted">Nothing logged.</p>
+  {% endfor %}
+</div>
