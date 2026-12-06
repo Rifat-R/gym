@@ -6,10 +6,10 @@
 #   ./run.sh user       create (another) login
 #   ./run.sh test       run the tests
 #   ./run.sh manage …   any manage.py command
-#   ./run.sh deploy     copy the code to the Pi and restart it there
+#   ./run.sh deploy     put main live on the Pi now (it also does this by itself)
 #
 # PORT=9000 ./run.sh    use another port (default 8000)
-# GYM_PI=user@host      where deploy goes (or a GYM_PI= line in .env)
+# GYM_PI=user@host      the Pi, for deploy (or a GYM_PI= line in .env)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -41,39 +41,20 @@ import_notes() {
   manage import_keep "${files[@]}" "$@"
 }
 
-# Copy the code (not data/ or .env, which live on the Pi) to ~/gym-web on the
-# Pi, then install, migrate and restart there. The tests run first, so a
-# broken change does not reach the gym.
+# The Pi deploys whatever is on GitHub's main by itself, within a minute of a
+# push (deploy/update.sh). This runs that straight away and shows the result.
 deploy() {
   local pi="${GYM_PI:-$(sed -n 's/^GYM_PI=//p' .env 2>/dev/null)}"
   if [ -z "$pi" ]; then
     echo "Say where the Pi is: GYM_PI=user@host ./run.sh deploy (or add GYM_PI=user@host to .env)" >&2
     return 1
   fi
-  [ "${1:-}" = "--skip-tests" ] || uv run pytest -q
-  rsync -az --delete \
-    --exclude .git/ --exclude .venv/ --exclude __pycache__/ --exclude .pytest_cache/ \
-    --exclude /data/ --exclude /staticfiles/ --exclude .env \
-    ./ "$pi:gym-web/"
-  ssh "$pi" 'bash -s' <<'REMOTE'
-set -euo pipefail
-export PATH="$HOME/.local/bin:$PATH"
-cd ~/gym-web
-[ -f .env ] || { echo "No ~/gym-web/.env on the Pi yet: see deploy/env.example" >&2; exit 1; }
-uv sync --no-dev --quiet
-uv run --no-dev python manage.py migrate --no-input -v 0
-uv run --no-dev python manage.py collectstatic --no-input -v 0
-mkdir -p ~/.config/systemd/user
-install -m 644 deploy/*.service deploy/*.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now gym-web.service gym-backup.timer
-systemctl --user restart gym-web.service
-if [ -f ~/.cloudflared/config.yml ]; then systemctl --user enable --now gym-tunnel.service; fi
-sleep 2
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-Proto: https" \
-  -H "Host: $(sed -n 's/^GYM_HOST=//p' .env)" http://127.0.0.1:8000/login/)
-[ "$code" = 200 ] && echo "Deployed: the app answers on the Pi." || { echo "The app answered $code: journalctl --user -u gym-web" >&2; exit 1; }
-REMOTE
+  git fetch --quiet origin main
+  if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+    echo "Note: the Pi deploys GitHub's main ($(git rev-parse --short origin/main)), not this folder." \
+         "Commit and push what you want live first." >&2
+  fi
+  ssh "$pi" 'systemctl --user start gym-update.service; status=$?; tail -n 4 ~/gym-web/deploy.log; exit $status'
 }
 
 case "${1:-serve}" in

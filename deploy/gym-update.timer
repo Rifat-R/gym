@@ -1,0 +1,11 @@
+# User timer: ~/.config/systemd/user/gym-update.timer
+# Looks for a new commit on main every minute.
+[Unit]
+Description=Gym log: look for new commits on main
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target

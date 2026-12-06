@@ -1,0 +1,8 @@
+# User service: ~/.config/systemd/user/gym-update.service, started by gym-update.timer
+# Deploys new commits on GitHub's main: see deploy/update.sh.
+[Unit]
+Description=Gym log: deploy main
+
+[Service]
+Type=oneshot
+ExecStart=%h/gym-web/deploy/update.sh

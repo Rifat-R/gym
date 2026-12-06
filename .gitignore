@@ -5,3 +5,7 @@ __pycache__/
 /data/
 /staticfiles/
 .env
+/deploy.log
+/.deploy-failed
+/.deploy-tests.log
+/.deploy.lock
