@@ -126,12 +126,12 @@ Do not edit files in `~/gym-web` on the Pi: each deploy resets them to `main`.
    copy it with SQLite's backup, not while it is being written). Write
    `~/gym-web/.env` from `deploy/env.example`: a new `GYM_SECRET_KEY`, and
    `GYM_HOST`.
-3. Run `~/gym-web/deploy/update.sh` once by hand with an older commit checked
-   out (`git reset --hard HEAD~1`), or start the services the first time:
+3. Start it (after this, pushes to `main` deploy themselves):
 
    ```sh
    cd ~/gym-web && uv sync --no-dev
-   uv run --no-dev python manage.py migrate && uv run --no-dev python manage.py collectstatic --no-input
+   uv run --no-dev python manage.py migrate
+   uv run --no-dev python manage.py collectstatic --no-input
    mkdir -p ~/.config/systemd/user && cp deploy/*.service deploy/*.timer ~/.config/systemd/user/
    systemctl --user daemon-reload
    systemctl --user enable --now gym-web.service gym-backup.timer gym-update.timer
