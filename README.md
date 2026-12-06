@@ -39,6 +39,7 @@ for a phone on the same wifi.
 | `./run.sh user` | create another login |
 | `./run.sh test` | run the tests |
 | `./run.sh manage …` | any `manage.py` command |
+| `./run.sh deploy` | put `main` live on the Pi now (it also does this by itself within a minute) |
 
 Over plain `http://` on the wifi address the phone's browser will not install
 the offline support (browsers only allow that on HTTPS or `localhost`), so sets
@@ -84,38 +85,60 @@ router: the Pi connects out to Cloudflare.
 |---|---|
 | `gym-web` | gunicorn on `127.0.0.1:8000` |
 | `gym-tunnel` | `cloudflared`, settings in `~/.cloudflared/config.yml` |
+| `gym-update.timer` | every minute: deploys a new commit on `main` |
 | `gym-backup.timer` | nightly copy of the database into `data/backups/` |
 
 They start at boot because "linger" is on for the user
 (`loginctl enable-linger`).
 
-### Updating
+### Updating: push to main
 
-```sh
-./run.sh deploy
-```
+Whatever is on GitHub's `main` goes live within about a minute.
+`deploy/update.sh` on the Pi:
 
-Runs the tests, copies the code to `~/gym-web` on the Pi (never `data/` or
-`.env`), then installs, migrates, collects static files, refreshes the service
-files and restarts the app. It reads the Pi's address from `GYM_PI=user@host`
+1. sees the new commit and runs its tests in a scratch copy (the live app is
+   not touched if they fail);
+2. backs up the database, moves `~/gym-web` to the commit, installs,
+   migrates, collects static files, refreshes the services and restarts;
+3. checks the app answers, and goes back to the previous commit if not.
+
+A commit that failed is not tried again; the next push is. What happened is
+in `~/gym-web/deploy.log` on the Pi (test output: `.deploy-tests.log`).
+
+`./run.sh deploy` runs the same thing straight away instead of waiting, and
+prints the end of the log. It reads the Pi's address from `GYM_PI=user@host`
 in your local `.env`.
+
+Do not edit files in `~/gym-web` on the Pi: each deploy resets them to `main`.
+`data/` and `.env` are not in git and are left alone.
 
 ### Setting up a new Pi
 
-1. Install uv, then copy the data once (the database lives on the Pi from then
-   on; copy it with SQLite's backup, not while it is being written):
+1. Install uv, get the code, and keep services running after logout:
 
    ```sh
    curl -LsSf https://astral.sh/uv/install.sh | sh
-   mkdir -p ~/gym-web/data          # then scp db.sqlite3 and keep/ into it
+   git clone https://github.com/Rifat-R/gym.git ~/gym-web
    loginctl enable-linger
    ```
 
-2. Write `~/gym-web/.env` on the Pi from `deploy/env.example` (a new
-   `GYM_SECRET_KEY`, and `GYM_HOST`), then run `./run.sh deploy` from the
-   laptop.
-3. Tunnel. Install `cloudflared` into `~/.local/bin` (the `cloudflared-linux-arm64`
-   file from its GitHub releases), then:
+2. Copy `data/` from the laptop (the database lives on the Pi from then on;
+   copy it with SQLite's backup, not while it is being written). Write
+   `~/gym-web/.env` from `deploy/env.example`: a new `GYM_SECRET_KEY`, and
+   `GYM_HOST`.
+3. Run `~/gym-web/deploy/update.sh` once by hand with an older commit checked
+   out (`git reset --hard HEAD~1`), or start the services the first time:
+
+   ```sh
+   cd ~/gym-web && uv sync --no-dev
+   uv run --no-dev python manage.py migrate && uv run --no-dev python manage.py collectstatic --no-input
+   mkdir -p ~/.config/systemd/user && cp deploy/*.service deploy/*.timer ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now gym-web.service gym-backup.timer gym-update.timer
+   ```
+
+4. Tunnel. Install `cloudflared` into `~/.local/bin` (the
+   `cloudflared-linux-arm64` file from its GitHub releases), then:
 
    ```sh
    cloudflared tunnel login            # open the link, pick the domain
@@ -134,11 +157,12 @@ in your local `.env`.
      - service: http_status:404
    ```
 
-   Run `./run.sh deploy` again: it starts `gym-tunnel` once that file exists.
-4. On the phone, open the site, log in, and use "Add to Home screen". Opening
+   Then `systemctl --user enable --now gym-tunnel.service`.
+5. On the phone, open the site, log in, and use "Add to Home screen". Opening
    the home page with signal saves the day pages for use in the gym.
 
-Logs: `journalctl --user -u gym-web` (or `-u gym-tunnel`). Check from the Pi:
+Logs: `journalctl --user-unit gym-web` (or `gym-tunnel`, `gym-update`). Check
+from the Pi:
 `curl -I -H "Host: <GYM_HOST>" -H "X-Forwarded-Proto: https" http://127.0.0.1:8000/login/`
 should say 200.
 
