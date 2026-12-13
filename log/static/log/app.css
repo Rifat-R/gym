@@ -127,9 +127,13 @@ button:active, .btn:active, .day:active, .card > summary:active, a.cell:active {
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
   .top { view-transition-name: top; }
 }
-/* What a tap opens drops in: an exercise card's body, a set being edited, a day under the calendar. */
+/* What a tap opens drops in: an exercise card's body (as the card grows open,
+   app.js), a set being edited, a day under the calendar. */
 @keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
 .card[open] > .body { animation: drop var(--m-panel) var(--ease); }
+/* A card folding shut already looks shut: chevron down, border back. */
+.card[open].closing { border-color: var(--line); }
+.card[open].closing > summary::after { transform: rotate(45deg); }
 .set-edit, .daybox { transition: opacity var(--m-panel) var(--ease), transform var(--m-panel) var(--ease); }
 .set-edit.htmx-added, .daybox.htmx-added { opacity: 0; transform: translateY(-6px); }
 .month .grid { transition: opacity var(--m-panel) var(--ease); }

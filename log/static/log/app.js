@@ -497,6 +497,102 @@
   }
   markPicked();
 
+  // ---- opening and closing an exercise card -------------------------------------
+
+  // A details element opens in one step, so the drawer motion is done here:
+  // the card grows open or folds shut, the card it replaces folds shut at the
+  // same time, and the page scrolls along with them when the card would
+  // otherwise end up under the header or low on the screen. Heights and
+  // scroll are set together each frame, then handed back to CSS. Under
+  // reduced motion a card opens in one step, as the browser does it.
+  const DRAWER_MS = 280;
+  const drawerEase = (t) => 1 - Math.pow(1 - t, 4); // ease-out, no overshoot
+  const moving = new WeakSet(); // cards opened here: their toggle needs no scroll of its own
+  let settleDrawer = null; // jumps the motion that is running to its end
+  const outOfView = (top) => top < 64 || top > window.innerHeight * 0.6;
+
+  document.addEventListener("click", (event) => {
+    const summary = event.target.closest("details.card > summary");
+    if (!summary || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    event.preventDefault();
+    if (settleDrawer) settleDrawer(); // a second tap mid-way starts from where the first one ends
+    const card = summary.parentElement;
+    const height = (el) => el.getBoundingClientRect().height;
+    const folded = (el) => {
+      const style = getComputedStyle(el);
+      return height(el.querySelector("summary")) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    };
+    const opening = !card.open;
+    const name = opening ? card.getAttribute("name") : null;
+    const other = name
+      ? Array.from(document.querySelectorAll("details.card[open]")).find((d) => d.getAttribute("name") === name)
+      : null;
+    const heights = new Map(); // card -> [from, to]
+    const scrollFrom = window.scrollY;
+    let scrollBy = 0;
+    if (opening) {
+      const top = card.getBoundingClientRect().top;
+      const shut = height(card);
+      // Without its name the card can open while the other one is still folding.
+      if (name) card.removeAttribute("name");
+      card.open = true;
+      heights.set(card, [shut, height(card)]);
+      let shrink = 0;
+      let above = 0;
+      if (other) {
+        heights.set(other, [height(other), folded(other)]);
+        shrink = height(other) - folded(other);
+        if (other.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) above = shrink;
+      }
+      const landed = top - above; // where the card ends up if the page stays put
+      if (outOfView(landed)) {
+        const margin = parseFloat(getComputedStyle(card).scrollMarginTop) || 0;
+        const most = document.documentElement.scrollHeight - shrink - window.innerHeight;
+        scrollBy = Math.max(0, Math.min(scrollFrom + landed - margin, most)) - scrollFrom;
+      }
+    } else {
+      heights.set(card, [height(card), folded(card)]);
+    }
+
+    const closing = opening ? (other ? [other] : []) : [card];
+    closing.forEach((el) => el.classList.add("closing"));
+    if (opening) moving.add(card);
+    const root = document.documentElement;
+    root.style.overflowAnchor = "none"; // the scroll below is the only one
+    for (const [el, [from]] of heights) {
+      el.style.height = `${from}px`;
+      el.style.overflow = "clip";
+    }
+
+    let done = false;
+    const settle = () => {
+      if (done) return;
+      done = true;
+      settleDrawer = null;
+      for (const el of heights.keys()) {
+        el.style.height = "";
+        el.style.overflow = "";
+      }
+      closing.forEach((el) => { el.open = false; el.classList.remove("closing"); });
+      if (name) card.setAttribute("name", name);
+      root.style.overflowAnchor = "";
+      if (scrollBy) window.scrollTo(0, scrollFrom + scrollBy);
+      moving.delete(card);
+    };
+    settleDrawer = settle;
+    const start = performance.now();
+    const frame = (now) => {
+      if (done) return;
+      const t = Math.min(1, Math.max(0, (now - start) / DRAWER_MS));
+      const e = drawerEase(t);
+      for (const [el, [from, to]] of heights) el.style.height = `${from + (to - from) * e}px`;
+      if (scrollBy) window.scrollTo(0, scrollFrom + scrollBy * e);
+      if (t < 1) requestAnimationFrame(frame);
+      else settle();
+    };
+    requestAnimationFrame(frame);
+  });
+
   // ---- picking an exercise ------------------------------------------------------
 
   const find = document.getElementById("find");
@@ -566,13 +662,13 @@
       }
     });
 
-    // Opening a card: fill the boxes from last time and keep the card in view
-    // (the one that was open above it has just closed).
+    // A card opened in one step (by search, or under reduced motion): keep it
+    // in view, since the one that was open above it has just closed. A tapped
+    // card scrolls with its own motion, above.
     cards.forEach((card) => {
       card.addEventListener("toggle", () => {
-        if (!card.open) return;
-        const rect = card.getBoundingClientRect();
-        if (rect.top < 64 || rect.top > window.innerHeight * 0.6) {
+        if (!card.open || moving.has(card)) return;
+        if (outOfView(card.getBoundingClientRect().top)) {
           card.scrollIntoView({ block: "start", behavior: "auto" });
         }
       });
