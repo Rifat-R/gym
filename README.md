@@ -7,6 +7,10 @@ notes. Django, server-rendered templates, htmx, SQLite. No build step.
   Pull, Leg, Arm). Later the same day the button reads "Continue Push day".
 - **Pick an exercise**: search the day's list, or type a new name and add it.
   Each card shows last time; weight and reps start from the matching set.
+- **The session at a glance**: the date, exercises done and sets so far sit
+  under the day's name. Every set keeps the time it was logged, and a bar at
+  the bottom counts the rest since the last one. The red "Finish session"
+  button at the end of the list asks first, then stops the timer.
 - **Notes to yourself**: each exercise has a note (seat, setting, a video
   link) shown when you open it. "Edit name or note" on the card changes the
   name, the note or the day it belongs to.

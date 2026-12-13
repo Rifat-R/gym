@@ -1,6 +1,7 @@
 /* One system for every page: one spacing scale, one radius family, one
    button pair (filled = the main action, outline = everything else), one
-   accent. Sizes are for thumbs in a gym: controls 48px, text 16px. */
+   accent, and red only for ending a session. Sizes are for thumbs in a gym:
+   controls 48px, text 16px. */
 :root {
   --bg: #0f1215;
   --surface: #181c21;
@@ -12,6 +13,8 @@
   --on-accent: #062410;
   --warn: #e0a631;
   --danger: #f2766c;
+  --stop: #d93a2e;
+  --on-stop: #ffffff;
   --cell: #232a32;
 
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
@@ -33,6 +36,7 @@
     --on-accent: #ffffff;
     --warn: #8a5a00;
     --danger: #b5372b;
+    --stop: #c62f24;
     --cell: #e8e6e0;
     color-scheme: light;
   }
@@ -92,6 +96,7 @@ button, .btn {
   transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 120ms var(--ease);
 }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.stop { background: var(--stop); border-color: var(--stop); color: var(--on-stop); font-weight: 600; }
 .big { min-height: 56px; width: 100%; font-size: 1.0625rem; }
 button.danger { color: var(--danger); }
 button.link { background: none; border: 0; padding: 0 var(--s-2); min-height: 44px; min-width: 44px; color: var(--muted); font-weight: 400; }
@@ -99,6 +104,7 @@ button:active, .btn:active, .day:active, .card > summary:active, a.cell:active {
 @media (hover: hover) and (pointer: fine) {
   button:hover, .btn:hover { border-color: var(--muted); background: var(--raise); transition-duration: 150ms; }
   .primary:hover { background: color-mix(in oklab, var(--accent) 86%, var(--ink)); border-color: transparent; }
+  .stop:hover { background: color-mix(in oklab, var(--stop) 86%, var(--ink)); border-color: transparent; }
   button.link:hover { background: none; color: var(--ink); }
   .day:hover, .card > summary:hover { background: var(--raise); }
   a.cell:hover { background: color-mix(in oklab, var(--cell) 86%, var(--ink)); }
@@ -118,7 +124,9 @@ button:active, .btn:active, .day:active, .card > summary:active, a.cell:active {
 .top a { text-decoration: none; display: inline-flex; align-items: center; gap: var(--s-1); min-height: 44px; color: var(--muted); }
 .top a, .top button { white-space: nowrap; }
 @media (max-width: 359px) { .top { padding: 0 var(--s-3); font-size: 0.9375rem; } .top nav { gap: var(--s-2); } .top button.link { padding: 0; min-width: 0; } main { padding-inline: var(--s-3); } }
-.top .brand { font-weight: 700; color: var(--ink); }
+.top .brand { min-width: 44px; }
+/* The icon's own tile is as dark as the dark page: the ring keeps its shape there. */
+.brand img { display: block; border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--line); }
 .count { background: var(--warn); color: var(--bg); border-radius: 99px; padding: 0 var(--s-2); font-size: 0.8125rem; font-weight: 600; }
 .banner { margin: 0; padding: var(--s-3) var(--s-4); background: var(--surface); border-bottom: 1px solid var(--line); font-size: 0.875rem; }
 .banner.info, p.banner { border: 1px solid var(--line); border-radius: var(--r-sm); margin: var(--s-3) 0; }
@@ -129,6 +137,14 @@ button:active, .btn:active, .day:active, .card > summary:active, a.cell:active {
 p.banner.info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--s-3); padding-block: var(--s-1); }
 p.banner.info a { white-space: nowrap; }
 .lead { margin: var(--s-2) 0 var(--s-4); color: var(--muted); }
+
+/* ---- figures: each a label over its value, side by side in one panel ---- */
+.stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); margin: var(--s-3) 0 var(--s-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); }
+.stats > div { padding: var(--s-3) var(--s-4); }
+.stats > div + div { border-left: 1px solid var(--line); }
+.stats dt { font-size: 0.8125rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.stats dd { margin: 0; font-size: 1.25rem; font-weight: 600; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 359px) { .stats > div { padding-inline: var(--s-3); } .stats dd { font-size: 1.125rem; } }
 .error { color: var(--danger); }
 
 /* ---- home ---- */
@@ -212,7 +228,6 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 
 /* ---- session page ---- */
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
-.session-meta { margin: var(--s-1) 0 var(--s-5); color: var(--muted); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .page-head .btn { flex: none; }
 .remark { color: var(--muted); font-size: 0.875rem; border-left: 3px solid var(--line); padding-left: var(--s-3); }
 
@@ -278,6 +293,26 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
   .page-head { flex-direction: column; align-items: stretch; }
 }
 
+/* Ending the session: the one red button, and the sheet that asks first. */
+#finish { margin-top: var(--s-6); }
+.sheet { width: 100%; max-width: min(100%, var(--page)); margin: auto auto 0; padding: var(--s-5) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom)); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; }
+.sheet[open] { display: grid; gap: var(--s-3); animation: sheet 220ms var(--ease); }
+.sheet::backdrop { background: rgb(0 0 0 / 0.6); }
+.sheet h2 { font-size: 1.25rem; }
+.sheet .stats { margin: 0 0 var(--s-2); background: none; }
+@keyframes sheet { from { opacity: 0; transform: translateY(24px); } }
+@media (min-width: 40rem) { .sheet { margin: auto; max-width: 26rem; padding-bottom: var(--s-4); border-bottom: 1px solid var(--line); border-radius: var(--r-md); } }
+
+/* The rest timer stays on screen under whichever card is open. */
+.dock { position: fixed; inset: auto 0 0; z-index: 5; padding: 0 max(var(--s-4), calc((100% - var(--page)) / 2 + var(--s-4))) env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line); }
+.dock .stats { margin: 0; background: none; border: 0; border-radius: 0; }
+.dock .stats > div { padding-block: var(--s-2); }
+.dock .stats > div:first-child { padding-left: 0; }
+.dock dd { font-size: 1.5rem; line-height: 1.25; }
+#rest-time { transition: color 600ms var(--ease); }
+.dock.fresh #rest-time { color: var(--accent); transition-duration: 0ms; }
+main:has(.dock:not([hidden])) { padding-bottom: calc(var(--s-7) + 72px); }
+
 .aside { margin-top: var(--s-4); color: var(--muted); font-size: 0.875rem; }
 .aside + .aside { margin-top: 0; }
 .aside > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
@@ -294,6 +329,7 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 .set-edit label, .inline-add label { display: block; margin-bottom: var(--s-1); }
 .set-edit input, .inline-add input { width: 100%; }
 .set-edit .wide { grid-column: 1 / -1; }
+.set-edit .logged { margin: 0; font-size: 0.875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .set-edit .actions { display: flex; gap: var(--s-2); }
 .set-edit .actions button { padding: 0 var(--s-3); }
 .set-edit .actions .danger { margin-left: auto; background: none; }

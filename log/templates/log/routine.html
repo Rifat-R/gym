@@ -1,13 +1,14 @@
 {% extends "log/base.html" %}
 {% load gym %}
 {% block title %}{{ routine.name }} · Gym log{% endblock %}
-{% block body_attrs %}data-day="{{ day|date:'Y-m-d' }}"{% if explicit %} data-explicit="1"{% endif %}{% endblock %}
+{% block body_attrs %}data-day="{{ day|date:'Y-m-d' }}"{% if explicit %} data-explicit="1"{% endif %}{% if last_set_elsewhere %} data-last-at="{{ last_set_elsewhere|ms }}"{% endif %}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>{{ routine.name }}</h1>
-  <a class="btn" href="{% url 'home' %}{% if explicit and not is_today %}?d={{ day|date:'Y-m-d' }}{% endif %}">Finish session</a>
-</div>
-<p class="session-meta"><span id="session-day">{% if is_today %}Today, {% endif %}{{ day|date:"D j M" }}</span> · <span id="session-count">{% if set_total %}{{ done_count }} exercise{{ done_count|pluralize }} · {{ set_total }} set{{ set_total|pluralize }}{% else %}No sets yet{% endif %}</span></p>
+<h1>{{ routine.name }}</h1>
+<dl class="stats">
+  <div><dt id="session-day-label">{% if is_today %}Today{% else %}Date{% endif %}</dt><dd id="session-day">{{ day|date:"D j M" }}</dd></div>
+  <div><dt>Exercises</dt><dd id="session-exercises">{{ done_count }}</dd></div>
+  <div><dt>Sets</dt><dd id="session-sets">{{ set_total }}</dd></div>
+</dl>
 {% if explicit and not is_today %}
 <p class="banner info"><span>Logging for {{ day|date:"l j F Y" }}.</span> <a href="{% url 'routine' routine.pk %}">Back to today</a></p>
 {% endif %}
@@ -44,7 +45,7 @@
       {% for s in ex.previous.sets.all %}<li>{{ s|setfmt }}{% if s.note %} <small>{{ s.note }}</small>{% endif %}</li>{% empty %}<li class="muted">{{ ex.previous.raw }}</li>{% endfor %}
     </ul>
     {% endif %}
-    <p class="label today-head">{% if is_today %}Today{% else %}{{ day|date:"D j M" }}{% endif %} <span class="muted">tap a set to change it</span></p>
+    <p class="label today-head">{% if is_today %}Today{% else %}{{ day|date:"D j M" }}{% endif %}</p>
     <div class="today" id="today-{{ ex.id }}" data-date="{{ day|date:'Y-m-d' }}">{% if ex.current %}{% include "log/_sets.html" with entry=ex.current %}{% endif %}</div>
     <ul class="pending" data-exercise="{{ ex.id }}"></ul>
     <form class="add-set" data-exercise="{{ ex.id }}" data-last="{{ ex.last_json }}" data-ladder="{{ ex.ladder_json }}">
@@ -76,6 +77,19 @@
 </div>
 {% if not exercises %}<p class="muted">No exercises in {{ routine.name }} yet. Type a name above to add the first one.</p>{% endif %}
 
+{% url 'home' as home %}
+<a class="btn stop big" id="finish" href="{{ home }}{% if explicit and not is_today %}?d={{ day|date:'Y-m-d' }}{% endif %}">Finish session</a>
+<dialog class="sheet" id="finish-sheet" aria-labelledby="finish-title">
+  <h2 id="finish-title">Finish {{ routine.name }}?</h2>
+  <dl class="stats">
+    <div><dt>Exercises</dt><dd data-finish="exercises"></dd></div>
+    <div><dt>Sets</dt><dd data-finish="sets"></dd></div>
+    <div><dt>Time</dt><dd data-finish="time"></dd></div>
+  </dl>
+  <a class="btn stop big" id="finish-confirm" href="{{ home }}{% if explicit and not is_today %}?d={{ day|date:'Y-m-d' }}{% endif %}">Finish session</a>
+  <form method="dialog"><button class="big">Keep going</button></form>
+</dialog>
+
 <details class="aside">
   <summary>Log a different day</summary>
   <form method="get" class="daypick">
@@ -90,4 +104,11 @@
   <ul class="links">{% for ex in archived %}<li><a href="{% url 'exercise' ex.id %}">{{ ex.name }}</a></li>{% endfor %}</ul>
 </details>
 {% endif %}
+
+<aside class="dock" id="rest" aria-label="Rest timer" hidden>
+  <dl class="stats">
+    <div><dt>Rest</dt><dd id="rest-time" role="timer"></dd></div>
+    <div><dt>Last set</dt><dd id="rest-last"></dd></div>
+  </dl>
+</aside>
 {% endblock %}

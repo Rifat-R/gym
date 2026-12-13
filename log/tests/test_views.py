@@ -253,14 +253,15 @@ def test_session_page_puts_the_exercise_in_hand_first_and_open(auth, exercise):
     second = Exercise.objects.create(routine=routine, name="incline bench", position=1)
     third = Exercise.objects.create(routine=routine, name="cable fly", position=2)
     html = auth.get(f"/r/{routine.pk}/").content.decode()
-    assert "No sets yet" in html and " open>" not in html
+    assert '<dd id="session-exercises">0</dd>' in html and '<dd id="session-sets">0</dd>' in html
+    assert " open>" not in html
     assert html.index("chest press") < html.index("incline bench") < html.index("cable fly")
 
     auth.post("/sets/", {"exercise": second.pk, "weight": "20", "reps": "8"})
     auth.post("/sets/", {"exercise": third.pk, "weight": "14", "reps": "12"})
     auth.post("/sets/", {"exercise": third.pk, "weight": "14", "reps": "10"})
     html = auth.get(f"/r/{routine.pk}/").content.decode()
-    assert "2 exercises · 3 sets" in html
+    assert '<dd id="session-exercises">2</dd>' in html and '<dd id="session-sets">3</dd>' in html
     assert html.index('data-name="cable fly"') < html.index('data-name="incline bench"') < html.index('data-name="chest press"')
     assert f'data-name="cable fly" open>' in html and html.count(" open>") == 1
     assert "Today 14×12 · 14×10" in html and ">2 sets</span>" in html
@@ -371,6 +372,41 @@ def test_a_day_opens_from_its_address_on_the_home_page(auth, exercise):
 def test_finishing_a_backdated_session_opens_that_day_on_the_home_page(auth, exercise):
     day = (today() - timedelta(days=4)).isoformat()
     html = auth.get(f"/r/{exercise.routine_id}/?date={day}").content.decode()
-    assert f'href="/?d={day}">Finish session' in html
+    # The button, and the one in the sheet that confirms it.
+    assert html.count(f'href="/?d={day}">Finish session') == 2
     for url in [f"/r/{exercise.routine_id}/", f"/r/{exercise.routine_id}/?date={today().isoformat()}"]:
-        assert 'href="/">Finish session' in auth.get(url).content.decode()
+        assert auth.get(url).content.decode().count('href="/">Finish session') == 2
+
+
+def test_a_set_keeps_the_moment_the_phone_logged_it(auth, exercise):
+    tapped = timezone.now().replace(microsecond=0) - timedelta(hours=3)  # sent once there was signal
+
+    def log(at):
+        data = {"exercise": exercise.pk, "weight": "66", "reps": "9"} | ({} if at is None else {"at": at})
+        assert auth.post("/sets/", data).status_code == 200
+        return SetEntry.objects.latest("id").logged_at
+
+    ms = int(tapped.timestamp() * 1000)
+    assert log(str(ms)) == tapped
+    assert f'data-at="{ms}"' in auth.get(f"/r/{exercise.routine_id}/").content.decode()
+    # Nothing, junk and a clock far ahead all become the time it arrived.
+    ahead = int((timezone.now() + timedelta(days=2)).timestamp() * 1000)
+    for at in [None, "", "soon", "1e400", "-5", str(ahead)]:
+        assert abs(log(at) - timezone.now()) < timedelta(seconds=5), at
+    assert "Logged " in auth.get(f"/sets/{SetEntry.objects.latest('id').pk}/").content.decode()
+    # Imported sets have no time, and say nothing about one.
+    old = SetEntry.objects.filter(entry__date__isnull=True).first()
+    assert old.logged_at is None and "Logged " not in auth.get(f"/sets/{old.pk}/").content.decode()
+
+
+def test_rest_counts_from_a_set_logged_today_in_another_routine(auth, exercise):
+    legs = Routine.objects.create(name="Leg day", position=1)
+    squat = Exercise.objects.create(routine=legs, name="squat")
+    assert "data-last-at" not in auth.get(f"/r/{exercise.routine_id}/").content.decode()
+
+    auth.post("/sets/", {"exercise": squat.pk, "weight": "80", "reps": "5", "at": "1765600000000"})
+    assert 'data-last-at="1765600000000"' in auth.get(f"/r/{exercise.routine_id}/").content.decode()
+    # Its own page reads the time from the set itself, and a day logged afterwards has no rest.
+    assert "data-last-at" not in auth.get(f"/r/{legs.pk}/").content.decode()
+    yesterday = (today() - timedelta(days=1)).isoformat()
+    assert "data-last-at" not in auth.get(f"/r/{exercise.routine_id}/?date={yesterday}").content.decode()

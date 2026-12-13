@@ -15,6 +15,12 @@ def num(value):
 
 
 @register.filter
+def ms(moment):
+    """A datetime as the milliseconds JavaScript counts in, None -> ''."""
+    return "" if moment is None else int(moment.timestamp() * 1000)
+
+
+@register.filter
 def setfmt(s):
     """'23.8kg × 9', 'BW × 10', '45kg × ?'."""
     weight = "BW" if s.weight_kg is None else f"{num(s.weight_kg)}kg"

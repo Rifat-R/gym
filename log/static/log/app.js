@@ -1,5 +1,6 @@
 // Small amount of plain JS on top of the server-rendered pages:
 //  - outbox: a set is saved on the phone first and sent when there is signal
+//  - the session's figures, the rest timer and the sheet that ends a session
 //  - prefill and +/- buttons for the weight and reps boxes
 //  - the exercise search box on a session page
 //  - CSRF header for htmx, service worker registration
@@ -8,6 +9,7 @@
 
   const QUEUE = "gym-outbox";
   const REJECTED = "gym-rejected";
+  const FINISHED = "gym-finished"; // when "Finish session" was last confirmed
   const PAGE_CACHE = "gym-pages-v1";
   const body = document.body;
 
@@ -20,10 +22,11 @@
     return hit ? decodeURIComponent(hit.slice(name.length + 1)) : "";
   };
   const pad = (n) => String(n).padStart(2, "0");
-  const localDay = () => {
-    const d = new Date();
+  const dayOf = (ms) => {
+    const d = new Date(ms);
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   };
+  const localDay = () => dayOf(Date.now());
   // The day being logged: the one picked in the date box, otherwise the
   // phone's own date (a saved offline copy of the page may be from yesterday).
   const pageDay = () => (body.dataset.explicit ? body.dataset.day : localDay());
@@ -76,6 +79,8 @@
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const short = (w, r) => `${w || "BW"}×${r || "?"}`;
 
+  const totals = { exercises: 0, sets: 0 };
+
   // The closed card says what was done today; the page head adds it all up.
   function updateCards() {
     const day = pageDay();
@@ -96,8 +101,92 @@
       if (setno) setno.textContent = String(done.length + 1);
       if (done.length) { exercises += 1; sets += done.length; }
     });
-    const total = document.getElementById("session-count");
-    if (total) total.textContent = sets ? `${plural(exercises, "exercise")} · ${plural(sets, "set")}` : "No sets yet";
+    totals.exercises = exercises;
+    totals.sets = sets;
+    const shown = document.getElementById("session-sets");
+    if (shown) {
+      shown.textContent = String(sets);
+      document.getElementById("session-exercises").textContent = String(exercises);
+    }
+    updateRest();
+  }
+
+  // ---- rest timer -------------------------------------------------------------
+
+  const dock = document.getElementById("rest");
+  const restTime = document.getElementById("rest-time");
+  const restLast = document.getElementById("rest-last");
+  let lastSet = 0; // when the last set of today was logged; 0 hides the timer
+  let settled = false; // the page has shown what it loaded with
+
+  // When each set on this page was logged: the saved ones and the unsent ones.
+  function setTimes(everyRoutine) {
+    const day = pageDay();
+    const here = (it) => everyRoutine || document.querySelector(`details.card[data-exercise="${it.exercise}"]`);
+    return Array.from(document.querySelectorAll(".today li[data-at]"), (li) => Number(li.dataset.at))
+      .concat(read(QUEUE).filter((it) => it.at && it.date === day && here(it)).map((it) => it.at));
+  }
+
+  // Rest counts from the last set of today, whichever routine it was in, and
+  // stops when the session is finished. A day logged afterwards has no rest.
+  function updateRest() {
+    if (!dock) return;
+    const today = localDay();
+    const before = lastSet;
+    lastSet = 0;
+    if (pageDay() === today) {
+      const times = setTimes(true).concat(Number(body.dataset.lastAt) || 0).filter((at) => dayOf(at) === today);
+      const last = Math.max(0, ...times);
+      if (last > (Number(localStorage.getItem(FINISHED)) || 0)) lastSet = last;
+    }
+    if (settled && lastSet > before) {
+      dock.classList.add("fresh");
+      setTimeout(() => dock.classList.remove("fresh"), 1500);
+    }
+    renderRest();
+  }
+
+  const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+  function renderRest() {
+    if (!dock) return;
+    dock.hidden = !lastSet;
+    if (!lastSet) return;
+    const s = Math.max(0, Math.floor((Date.now() - lastSet) / 1000));
+    const hours = Math.floor(s / 3600);
+    setText(restTime, (hours ? `${hours}:${pad(Math.floor(s / 60) % 60)}` : String(Math.floor(s / 60))) + ":" + pad(s % 60));
+    setText(restLast, new Date(lastSet).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  }
+  if (dock) setInterval(renderRest, 250);
+
+  // ---- finishing ---------------------------------------------------------------
+
+  // "Finish session" asks first, showing what the session came to. With
+  // nothing logged there is nothing to lose, so it just leaves.
+  const finish = document.getElementById("finish");
+  const sheet = document.getElementById("finish-sheet");
+  if (finish && sheet) {
+    const figure = (name) => sheet.querySelector(`[data-finish="${name}"]`);
+    const finished = () => localStorage.setItem(FINISHED, String(Date.now()));
+    finish.addEventListener("click", (event) => {
+      if (!totals.sets || !sheet.showModal) { finished(); return; }
+      event.preventDefault();
+      figure("exercises").textContent = String(totals.exercises);
+      figure("sets").textContent = String(totals.sets);
+      // First set to last. A day typed in afterwards has no such time.
+      const times = pageDay() === localDay() ? setTimes(false) : [];
+      const minutes = Math.round((Math.max(...times) - Math.min(...times)) / 60000);
+      figure("time").parentElement.hidden = times.length < 2;
+      figure("time").textContent = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
+      sheet.showModal();
+    });
+    document.getElementById("finish-confirm").addEventListener("click", finished);
+    // A tap on the dimmed page behind the sheet keeps going.
+    sheet.addEventListener("click", (event) => {
+      const box = sheet.getBoundingClientRect();
+      const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+      if (event.target === sheet && !inside) sheet.close();
+    });
   }
 
   function renderStatus() {
@@ -178,6 +267,7 @@
           client_id: item.id,
           exercise: item.exercise,
           date: item.date,
+          at: item.at || "",
           weight: item.weight,
           reps: item.reps,
           note: item.note,
@@ -300,6 +390,7 @@
       id: uuid(),
       exercise: form.dataset.exercise,
       date: pageDay(),
+      at: Date.now(),
       weight: weight.value.trim().replace(",", "."),
       reps: reps.value.trim().replace(",", "."),
       note: form.elements.note.value.trim(),
@@ -481,10 +572,18 @@
     stale.className = "banner warn";
     stale.textContent = `This copy of the page was saved on ${body.dataset.day}. "Last time" may be out of date until you have signal.`;
     const shownDay = document.getElementById("session-day");
-    if (shownDay) shownDay.textContent = "Today";
+    if (shownDay) {
+      const now = new Date();
+      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      shownDay.textContent = `${days[now.getDay()]} ${now.getDate()} ${months[now.getMonth()]}`;
+      const dayLabel = document.getElementById("session-day-label"); // not in a copy saved by an older version
+      if (dayLabel) dayLabel.textContent = "Today";
+    }
   }
 
   renderPending();
+  settled = true;
   document.querySelectorAll("form.add-set").forEach((form) => prefill(form, false));
   flush();
   window.addEventListener("online", flush);

@@ -87,6 +87,9 @@ class SetEntry(models.Model):
     note = models.CharField(max_length=300, blank=True)
     # Set by the phone so a retried upload is stored once.
     client_id = models.UUIDField(null=True, blank=True, unique=True)
+    # When "Log set" was tapped, by the phone's clock: a set can wait in the
+    # outbox long after that. NULL for imported sets.
+    logged_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["position", "id"]

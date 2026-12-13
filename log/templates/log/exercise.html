@@ -7,7 +7,10 @@
   <h1>{{ exercise.name }}{% if exercise.archived %} <span class="tag">archived</span>{% endif %}</h1>
   <a class="btn" href="{% url 'exercise_edit' exercise.pk %}">Edit</a>
 </div>
-<p class="session-meta">{{ session_count }} session{{ session_count|pluralize }}{% if best %} · heaviest {{ best|setfmt }}{% endif %}</p>
+<dl class="stats">
+  <div><dt>Sessions</dt><dd>{{ session_count }}</dd></div>
+  {% if best %}<div><dt>Heaviest</dt><dd>{{ best|setfmt }}</dd></div>{% endif %}
+</dl>
 {% if exercise.notes %}<p class="setup">{{ exercise.notes|urlize|linebreaksbr }}</p>{% endif %}
 
 <details class="manage">

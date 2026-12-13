@@ -2,7 +2,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.decorators import login_not_required
@@ -58,6 +58,20 @@ def parse_decimal(value, places):
     if not d.is_finite() or d < 0 or d >= 10000:
         raise ValueError(value)
     return round(d, places)
+
+
+def parse_moment(value):
+    """When the phone logged a set, sent as milliseconds since 1970. A set
+    can reach the server hours later, so any past moment is fine; nothing,
+    junk or a clock running well ahead becomes now."""
+    now = timezone.now()
+    try:
+        moment = datetime.fromtimestamp(int(value) / 1000, tz=UTC)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return now
+    if moment.year < 2000 or moment > now + timedelta(minutes=5):
+        return now
+    return moment
 
 
 def gym_days():
@@ -259,6 +273,14 @@ def routine(request, pk):
     for ex in exercises:
         ex.is_open = ex.id == open_id
 
+    # The rest timer counts from the last set of the day, which may belong to
+    # another routine. This page's own sets carry their times themselves.
+    elsewhere = (
+        SetEntry.objects.filter(entry__date=day).exclude(entry__exercise__routine=routine)
+        if day == today()
+        else SetEntry.objects.none()
+    )
+
     return render(
         request,
         "log/routine.html",
@@ -267,6 +289,7 @@ def routine(request, pk):
             "exercises": exercises,
             "done_count": len(done),
             "set_total": set_total,
+            "last_set_elsewhere": elsewhere.aggregate(m=Max("logged_at"))["m"],
             "archived": routine.exercises.filter(archived=True),
             "day": day,
             "explicit": explicit,
@@ -351,6 +374,7 @@ def add_set(request):
                 reps=reps,
                 note=(request.POST.get("note") or "").strip()[:300],
                 client_id=client_id,
+                logged_at=parse_moment(request.POST.get("at")),
             )
         else:
             entry = already.entry
