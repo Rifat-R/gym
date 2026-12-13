@@ -1,4 +1,5 @@
-"""Month grid of gym days. Pure functions over a set of gym dates."""
+"""Month grid of gym days. Pure functions over the gym days and what was
+trained on each."""
 
 from __future__ import annotations
 
@@ -6,9 +7,11 @@ import calendar
 from datetime import date
 
 
-def month_grid(year: int, month: int, days: set[date], today: date) -> list[list[dict]]:
-    """Weeks of the month, Monday first. Each cell is a dict with the date and
-    whether it is in the month, a gym day, today, or still in the future."""
+def month_grid(year: int, month: int, days: dict[date, list[str]], today: date) -> list[list[dict]]:
+    """Weeks of the month, Monday first. `days` maps each gym day to the names
+    of the routines trained that day. Each cell is a dict with the date, those
+    names, and whether it is in the month, a gym day, today, or still in the
+    future."""
     weeks = []
     for week in calendar.Calendar(firstweekday=0).monthdatescalendar(year, month):
         weeks.append(
@@ -17,6 +20,7 @@ def month_grid(year: int, month: int, days: set[date], today: date) -> list[list
                     "date": d,
                     "in_month": d.month == month,
                     "went": d in days,
+                    "routines": days.get(d, []),
                     "today": d == today,
                     "future": d > today,
                 }
