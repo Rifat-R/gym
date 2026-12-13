@@ -339,7 +339,8 @@ def test_a_gym_day_shows_what_was_done_and_offers_to_add_to_it(auth, exercise):
     for weight, reps in [("66", "9"), ("59", "10")]:
         auth.post("/sets/", {"exercise": exercise.pk, "date": day, "weight": weight, "reps": reps})
     html = auth.get(f"/day/{day}/").content.decode()
-    assert "Push day" in html and "chest press" in html and "66kg × 9, 59kg × 10" in html
+    assert "Push day" in html and "chest press" in html
+    assert '<ol class="done-sets"><li>66kg × 9</li><li>59kg × 10</li></ol>' in html
     assert "Add to this day" in html and "Nothing logged" not in html
     push, leg = html.split('<a class="day"')[1:]
     assert f'href="/r/{exercise.routine_id}/?date={day}"' in push and "2 sets logged" in push

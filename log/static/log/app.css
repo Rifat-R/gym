@@ -227,9 +227,8 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 .daybox { border-top: 1px solid var(--line); margin-top: var(--s-3); }
 .daybox .label { margin-top: var(--s-3); }
 .day-title { margin-top: var(--s-3); }
-.done-row { display: grid; gap: 2px; min-height: 44px; padding: var(--s-2) 0; text-decoration: none; border-top: 1px solid var(--line); }
+.done-row { display: grid; gap: var(--s-2); min-height: 44px; padding: var(--s-3) 0; text-decoration: none; border-top: 1px solid var(--line); }
 .done-name { font-weight: 600; }
-.done-sets { font-variant-numeric: tabular-nums; }
 
 /* On a wide screen the calendar sits beside the start button and the day,
    with room in each day for the routines trained. */
@@ -291,8 +290,11 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 .setup { margin: var(--s-3) 0 0; padding: var(--s-2) var(--s-3); background: var(--raise); border-left: 3px solid var(--accent); border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
 .body:not(:has(.today li, .pending li)) .today-head { display: none; }
 
-.prev, .pending, .sets { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); font-variant-numeric: tabular-nums; }
-.prev li { border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-1) var(--s-3); color: var(--muted); }
+.prev, .pending, .sets, .done-sets { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); font-variant-numeric: tabular-nums; }
+/* A set to read, not to tap: last time's in grey, a past day's as done. */
+.prev li, .done-sets li { border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-1) var(--s-3); }
+.prev li { color: var(--muted); }
+.done-sets li { background: var(--surface); }
 .pending li { border: 1px dashed var(--warn); border-radius: var(--r-sm); padding: 0 0 0 var(--s-3); min-height: 44px; display: flex; align-items: center; gap: var(--s-2); }
 .pending:not(:empty) { margin-top: var(--s-2); }
 .sets li:has(form) { flex-basis: 100%; }
