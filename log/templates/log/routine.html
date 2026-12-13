@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-head">
   <h1>{{ routine.name }}</h1>
-  <a class="btn" href="{% url 'home' %}">Finish session</a>
+  <a class="btn" href="{% url 'home' %}{% if explicit and not is_today %}?d={{ day|date:'Y-m-d' }}{% endif %}">Finish session</a>
 </div>
 <p class="session-meta"><span id="session-day">{% if is_today %}Today, {% endif %}{{ day|date:"D j M" }}</span> · <span id="session-count">{% if set_total %}{{ done_count }} exercise{{ done_count|pluralize }} · {{ set_total }} set{{ set_total|pluralize }}{% else %}No sets yet{% endif %}</span></p>
 {% if explicit and not is_today %}

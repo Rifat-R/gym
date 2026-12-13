@@ -1,5 +1,5 @@
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -284,10 +284,93 @@ def test_grid_arrows_show_another_month_without_reloading_the_page(auth, exercis
 
     part = auth.get("/?m=2026-03", headers={"HX-Request": "true"}).content.decode()
     assert part.lstrip().startswith('<section class="month"') and "March 2026" in part
-    assert "10 March, gym day" in part and "1 gym day in March" in part
+    assert 'aria-label="10 March: Push day"' in part and "1 gym day in March" in part
     assert "?m=2026-02" in part and "?m=2026-04" in part
 
     # Without htmx the same link is a normal page with that month on it.
     page = auth.get("/?m=2026-03").content.decode()
     assert "March 2026" in page and "Start session" in page
     assert auth.get("/?m=nonsense").status_code == 404
+
+
+def test_a_gym_day_on_the_grid_names_each_routine_once_in_routine_order(auth, exercise):
+    Routine.objects.filter(pk=exercise.routine_id).update(position=3)
+    shoulders = Routine.objects.create(name="Shoulder day", position=1)
+    dips = Exercise.objects.create(routine=exercise.routine, name="dips", position=1)
+    press = Exercise.objects.create(routine=shoulders, name="overhead press")
+    for ex in (exercise, dips, press):
+        entry = Entry.objects.create(exercise=ex, kind=Entry.SESSION, date="2026-03-10", position=9)
+        SetEntry.objects.create(entry=entry, weight_kg=20, reps=8)
+    part = auth.get("/?m=2026-03", headers={"HX-Request": "true"}).content.decode()
+    assert 'aria-label="10 March: Shoulder day, Push day"' in part
+    assert part.count('<span class="cell-r">') == 2
+
+
+def test_any_day_up_to_today_on_the_grid_opens_it_but_a_future_day_does_not(auth, exercise):
+    part = auth.get("/?m=2026-03", headers={"HX-Request": "true"}).content.decode()
+    assert 'hx-get="/day/2026-03-11/"' in part and 'href="/?d=2026-03-11"' in part
+    assert 'aria-label="11 March"' in part
+
+    assert f'hx-get="/day/{today().isoformat()}/"' in auth.get("/").content.decode()
+    tomorrow = today() + timedelta(days=1)
+    part = auth.get(f"/?m={tomorrow:%Y-%m}", headers={"HX-Request": "true"}).content.decode()
+    assert f"/day/{tomorrow.isoformat()}/" not in part and f"?d={tomorrow.isoformat()}" not in part
+
+
+def test_an_empty_past_day_offers_every_routine_on_that_day(auth, exercise):
+    legs = Routine.objects.create(name="Leg day", position=1)
+    day = (today() - timedelta(days=3)).isoformat()
+    html = auth.get(f"/day/{day}/").content.decode()
+    assert "Nothing logged." in html and "Log a session on this day" in html
+    assert f'href="/r/{exercise.routine_id}/?date={day}"' in html
+    assert f'href="/r/{legs.pk}/?date={day}"' in html
+
+
+def test_today_offers_the_routines_as_start_session_does(auth, exercise):
+    html = auth.get(f"/day/{today().isoformat()}/").content.decode()
+    assert f'href="/r/{exercise.routine_id}/"' in html and "?date=" not in html
+    assert '<span class="tag">Today</span>' in html
+
+
+def test_a_gym_day_shows_what_was_done_and_offers_to_add_to_it(auth, exercise):
+    legs = Routine.objects.create(name="Leg day", position=1)
+    day = (today() - timedelta(days=2)).isoformat()
+    for weight, reps in [("66", "9"), ("59", "10")]:
+        auth.post("/sets/", {"exercise": exercise.pk, "date": day, "weight": weight, "reps": reps})
+    html = auth.get(f"/day/{day}/").content.decode()
+    assert "Push day" in html and "chest press" in html and "66kg × 9, 59kg × 10" in html
+    assert "Add to this day" in html and "Nothing logged" not in html
+    push, leg = html.split('<a class="day"')[1:]
+    assert f'href="/r/{exercise.routine_id}/?date={day}"' in push and "2 sets logged" in push
+    assert f'href="/r/{legs.pk}/?date={day}"' in leg and "logged" not in leg
+
+
+def test_no_logging_on_a_day_the_session_page_would_refuse(auth, exercise):
+    for day in [date(1999, 12, 31), today() + timedelta(days=1)]:
+        html = auth.get(f"/day/{day.isoformat()}/").content.decode()
+        assert "Nothing logged." in html and f"/r/{exercise.routine_id}/" not in html
+    html = auth.get("/day/2000-01-01/").content.decode()
+    assert f'href="/r/{exercise.routine_id}/?date=2000-01-01"' in html
+
+
+def test_a_day_opens_from_its_address_on_the_home_page(auth, exercise):
+    assert "Pick a day" in auth.get("/").content.decode()
+
+    old = Entry.objects.create(exercise=exercise, kind=Entry.SESSION, date="2026-03-10", position=9)
+    SetEntry.objects.create(entry=old, weight_kg=60, reps=8)
+    page = auth.get("/?d=2026-03-10").content.decode()
+    assert "<h2>March 2026</h2>" in page and "Start session" in page
+    assert 'data-day="2026-03-10"' in page and "Tuesday 10 March 2026" in page and "60kg × 8" in page
+    assert "Pick a day" not in page
+
+    page = auth.get("/?d=2026-03-10&m=2026-02").content.decode()
+    assert "<h2>February 2026</h2>" in page and "Tuesday 10 March 2026" in page
+    assert auth.get("/?d=junk").status_code == 404
+
+
+def test_finishing_a_backdated_session_opens_that_day_on_the_home_page(auth, exercise):
+    day = (today() - timedelta(days=4)).isoformat()
+    html = auth.get(f"/r/{exercise.routine_id}/?date={day}").content.decode()
+    assert f'href="/?d={day}">Finish session' in html
+    for url in [f"/r/{exercise.routine_id}/", f"/r/{exercise.routine_id}/?date={today().isoformat()}"]:
+        assert 'href="/">Finish session' in auth.get(url).content.decode()

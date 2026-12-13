@@ -329,7 +329,42 @@
   document.addEventListener("htmx:afterRequest", (event) => {
     if (event.detail.successful && event.detail.requestConfig.verb !== "get") refreshSavedCopy();
   });
-  document.addEventListener("htmx:afterSettle", updateCards);
+  document.addEventListener("htmx:afterSettle", (event) => {
+    updateCards();
+    markPicked();
+    // The day may open below the calendar, out of sight; "nearest" scrolls
+    // only when it is not already in view.
+    const target = event.detail.target;
+    if (target && target.id === "day") {
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+    }
+  });
+  document.addEventListener("htmx:sendError", (event) => {
+    const target = event.detail.target;
+    if (!target || target.id !== "day") return;
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "No connection. The day will show here when there is signal.";
+    target.replaceChildren(p);
+    markPicked();
+  });
+
+  // ---- month grid -------------------------------------------------------------
+
+  // The calendar marks the day that is open; after every swap, since a month
+  // arrow can bring that day's month back.
+  function markPicked() {
+    const open = document.querySelector("#day [data-day]");
+    const day = open ? open.dataset.day : "";
+    document.querySelectorAll(".cell[data-date]").forEach((cell) => {
+      const picked = cell.dataset.date === day;
+      cell.classList.toggle("picked", picked);
+      if (picked) cell.setAttribute("aria-current", "true");
+      else cell.removeAttribute("aria-current");
+    });
+  }
+  markPicked();
 
   // ---- picking an exercise ------------------------------------------------------
 

@@ -94,17 +94,19 @@ button, .btn {
 .big { min-height: 56px; width: 100%; font-size: 1.0625rem; }
 button.danger { color: var(--danger); }
 button.link { background: none; border: 0; padding: 0 var(--s-2); min-height: 44px; min-width: 44px; color: var(--muted); font-weight: 400; }
-button:active, .btn:active, .day:active, .card > summary:active { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
+button:active, .btn:active, .day:active, .card > summary:active, a.cell:active { transform: translateY(1px) scale(.985); transition-duration: 90ms; }
 @media (hover: hover) and (pointer: fine) {
   button:hover, .btn:hover { border-color: var(--muted); background: var(--raise); transition-duration: 150ms; }
   .primary:hover { background: color-mix(in oklab, var(--accent) 86%, var(--ink)); border-color: transparent; }
   button.link:hover { background: none; color: var(--ink); }
   .day:hover, .card > summary:hover { background: var(--raise); }
+  a.cell:hover { background: color-mix(in oklab, var(--cell) 86%, var(--ink)); }
+  a.cell.went:hover { background: color-mix(in oklab, var(--accent) 86%, var(--ink)); }
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-property: background-color, border-color, color !important; animation: none !important; }
-  button:active, .btn:active, .day:active, .card > summary:active { transform: none; }
+  button:active, .btn:active, .day:active, .card > summary:active, a.cell:active { transform: none; }
 }
 
 /* ---- header ---- */
@@ -167,12 +169,17 @@ p.banner.info a { white-space: nowrap; }
 .cell.out { opacity: 0.3; outline: 0; }
 .cell.future { background: transparent; border: 1px dashed var(--line); }
 .cell.today { outline: 2px solid var(--ink); outline-offset: 1px; }
+a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; transition: background-color 120ms var(--ease), transform 120ms var(--ease); }
+.cell.picked { box-shadow: inset 0 0 0 2px var(--ink); }
+.cell-r { display: none; }
 .month > .muted { margin: var(--s-3) 0 0; font-size: 0.875rem; }
+#day { scroll-margin-top: 72px; }
+.hint { margin: var(--s-3) 0 0; font-size: 0.875rem; }
 .daybox { border-top: 1px solid var(--line); margin-top: var(--s-3); }
 .daybox .label { margin-top: var(--s-3); }
+.day-title { margin-top: var(--s-3); }
 .done-row { display: grid; gap: 2px; min-height: 44px; padding: var(--s-2) 0; text-decoration: none; border-top: 1px solid var(--line); }
 .done-name { font-weight: 600; }
-.done-name .muted { font-weight: 400; font-size: 0.875rem; margin-left: var(--s-1); }
 .done-sets { font-variant-numeric: tabular-nums; }
 
 /* ---- session page ---- */

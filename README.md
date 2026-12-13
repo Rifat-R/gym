@@ -14,8 +14,8 @@ notes. Django, server-rendered templates, htmx, SQLite. No build step.
   there is a connection. Opening the home page saves all four session pages
   for offline use. Adding a brand new exercise is the one thing that needs
   signal.
-- **Month grid** on the home page: the days you went, tap one to see what
-  you did.
+- **Month grid** on the home page: the days you went. Tap any day to see
+  what you did, or to log a session you forgot.
 - **History**: the Keep notes are imported as undated history, so "last time"
   is right from day one.
 

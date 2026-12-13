@@ -1,6 +1,7 @@
 import hashlib
 import json
 import uuid
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -60,9 +61,19 @@ def parse_decimal(value, places):
 
 
 def gym_days():
-    return set(
-        Entry.objects.filter(kind=Entry.SESSION, date__isnull=False).values_list("date", flat=True).distinct()
+    """Each day with a dated session, mapped to the names of the routines
+    trained that day in routine order."""
+    rows = (
+        Entry.objects.filter(kind=Entry.SESSION, date__isnull=False)
+        .values_list("date", "exercise__routine__name")
+        .order_by("date", "exercise__routine__position", "exercise__routine_id")
     )
+    days = {}
+    for day, name in rows:
+        names = days.setdefault(day, [])
+        if name not in names:
+            names.append(name)
+    return days
 
 
 def month_context(year, month):
@@ -79,6 +90,43 @@ def month_context(year, month):
     }
 
 
+@dataclass(frozen=True)
+class DayPanel:
+    """One day under the calendar: what was logged, and the routines to log it with."""
+
+    date: date
+    entries: list[Entry]  # dated sessions that day, sets prefetched, in routine then exercise order
+    routines: list[Routine]  # every Routine, each with .day_sets = number of sets logged that day
+    is_today: bool
+    loggable: bool  # the session page accepts the date (see parse_day), so a link never falls back to today
+
+
+def day_panel(day):
+    now = today()
+    routines = list(Routine.objects.all())
+    by_id = {r.id: r for r in routines}
+    entries = list(
+        Entry.objects.filter(kind=Entry.SESSION, date=day)
+        .select_related("exercise")
+        .prefetch_related("sets")
+        .order_by("exercise__routine__position", "exercise__routine_id", "exercise__position")
+    )
+    for r in routines:
+        r.day_sets = 0
+    for e in entries:
+        # The same Routine object as in `routines`, so the template's groups
+        # carry day_sets too.
+        e.exercise.routine = by_id[e.exercise.routine_id]
+        e.exercise.routine.day_sets += len(e.sets.all())
+    return DayPanel(
+        date=day,
+        entries=entries,
+        routines=routines,
+        is_today=day == now,
+        loggable=date(2000, 1, 1) <= day <= now,
+    )
+
+
 def sets_response(request, entry):
     """The editable set list of one entry, or nothing if the entry is gone."""
     if entry is None:
@@ -91,8 +139,15 @@ def sets_response(request, entry):
 
 def home(request):
     now = today()
-    # The grid shows this month unless another one is asked for (?m=2026-11).
-    year, month = now.year, now.month
+    picked = None
+    if d := request.GET.get("d"):
+        try:
+            picked = date.fromisoformat(d)
+        except ValueError:
+            raise Http404
+    # The grid shows this month unless another one is asked for (?m=2026-11),
+    # or the month of the day that is open (?d=2026-11-03).
+    year, month = (picked.year, picked.month) if picked else (now.year, now.month)
     if m := request.GET.get("m"):
         try:
             year, month = (int(x) for x in m.split("-"))
@@ -129,6 +184,7 @@ def home(request):
     ctx["routines"] = routines
     ctx["current"] = [by_id[i] for i in in_progress if i in by_id]
     ctx["today"] = now
+    ctx["panel"] = day_panel(picked) if picked else None
     return render(request, "log/home.html", ctx)
 
 
@@ -245,13 +301,7 @@ def day_detail(request, iso):
         day = date.fromisoformat(iso)
     except ValueError:
         raise Http404
-    entries = (
-        Entry.objects.filter(kind=Entry.SESSION, date=day)
-        .select_related("exercise__routine")
-        .prefetch_related("sets")
-        .order_by("exercise__routine__position", "exercise__position")
-    )
-    return render(request, "log/_day.html", {"day": day, "entries": entries})
+    return render(request, "log/_day.html", {"panel": day_panel(day)})
 
 
 def review(request):
