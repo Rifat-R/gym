@@ -17,6 +17,7 @@
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
   --r-sm: 8px; --r-md: 12px;
   --tap: 48px;
+  --page: 40rem;
   --ease: cubic-bezier(.2, .8, .2, 1);
   color-scheme: dark;
 }
@@ -48,7 +49,7 @@ body {
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   -webkit-tap-highlight-color: transparent;
 }
-main { max-width: 40rem; margin: 0 auto; padding: var(--s-4) var(--s-4) var(--s-7); }
+main { max-width: var(--page); margin: 0 auto; padding: var(--s-4) var(--s-4) var(--s-7); }
 a { color: inherit; text-underline-offset: 3px; }
 h1 { font-size: 1.625rem; line-height: 1.2; letter-spacing: -0.01em; margin: 0; overflow-wrap: anywhere; }
 h2 { font-size: 1.125rem; margin: 0; }
@@ -111,7 +112,8 @@ button:active, .btn:active, .day:active, .card > summary:active, a.cell:active {
 
 /* ---- header ---- */
 .top { padding-top: env(safe-area-inset-top); }
-.top { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); min-height: 56px; padding: 0 var(--s-4); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+/* The brand and Log out sit on main's content edges, however wide the window. */
+.top { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); min-height: 56px; padding: 0 max(var(--s-4), calc((100% - var(--page)) / 2 + var(--s-4))); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
 .top nav { display: flex; gap: var(--s-4); align-items: center; }
 .top a { text-decoration: none; display: inline-flex; align-items: center; gap: var(--s-1); min-height: 44px; color: var(--muted); }
 .top a, .top button { white-space: nowrap; }
@@ -158,7 +160,7 @@ p.banner.info a { white-space: nowrap; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---- month grid ---- */
-.month { scroll-margin-top: 72px; max-width: 26rem; } /* on a wide screen the days stay thumb-sized */
+.month { scroll-margin-top: 72px; }
 .month header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s-2); }
 .month .nav { width: 44px; height: 44px; display: grid; place-items: center; font-size: 1.5rem; text-decoration: none; color: var(--muted); }
 .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
@@ -181,6 +183,29 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 .done-row { display: grid; gap: 2px; min-height: 44px; padding: var(--s-2) 0; text-decoration: none; border-top: 1px solid var(--line); }
 .done-name { font-weight: 600; }
 .done-sets { font-variant-numeric: tabular-nums; }
+
+/* On a wide screen the calendar sits beside the start button and the day,
+   with room in each day for the routines trained. */
+@media (min-width: 60rem) {
+  .wide { --page: 72rem; }
+  .home {
+    display: grid;
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+    grid-template-areas: "start month" "day month";
+    grid-template-rows: auto 1fr;
+    column-gap: var(--s-7);
+    align-items: start;
+  }
+  .home > .start { grid-area: start; margin-bottom: var(--s-4); }
+  .home > .month { grid-area: month; }
+  .home > .daypanel { grid-area: day; }
+  .month h2 { font-size: 1.25rem; }
+  .grid { gap: 6px; }
+  /* A minimum height, not an aspect ratio: a day with several routines then
+     makes its week taller instead of spilling into the next. */
+  .cell { aspect-ratio: auto; min-height: 5rem; place-items: start; align-content: start; padding: var(--s-2); gap: 2px; font-size: 0.9375rem; }
+  .cell-r { display: block; font-size: 0.75rem; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 
 /* ---- session page ---- */
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); }
