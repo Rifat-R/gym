@@ -22,6 +22,10 @@
   --tap: 48px;
   --page: 40rem;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  /* Motion: something answering a tap is quick and eases out; something
+     arriving settles a little longer. Nothing bounces, nothing moves on scroll. */
+  --ease-enter: cubic-bezier(.22, 1, .36, 1);
+  --m-panel: 200ms; --m-close: 120ms; --m-slide: 240ms;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
@@ -115,6 +119,26 @@ button:active, .btn:active, .day:active, .card > summary:active, a.cell:active {
   *, *::before, *::after { transition-property: background-color, border-color, color !important; animation: none !important; }
   button:active, .btn:active, .day:active, .card > summary:active, a.cell:active { transform: none; }
 }
+
+/* ---- motion: each one shows a change that just happened ---- */
+/* Moving between pages is a short cross-fade; the header stands still. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+  .top { view-transition-name: top; }
+}
+/* What a tap opens drops in: an exercise card's body, a set being edited, a day under the calendar. */
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+.card[open] > .body { animation: drop var(--m-panel) var(--ease); }
+.set-edit, .daybox { transition: opacity var(--m-panel) var(--ease), transform var(--m-panel) var(--ease); }
+.set-edit.htmx-added, .daybox.htmx-added { opacity: 0; transform: translateY(-6px); }
+.month .grid { transition: opacity var(--m-panel) var(--ease); }
+.month.htmx-added .grid { opacity: 0; }
+/* A set just logged lands in its row, and the figures it changes tick over. */
+@keyframes land { from { opacity: 0; transform: scale(.85); } }
+.landed { animation: land var(--m-slide) var(--ease-enter); }
+@keyframes tick { from { opacity: 0; transform: translateY(6px); } }
+.tick { animation: tick var(--m-slide) var(--ease-enter); }
 
 /* ---- header ---- */
 .top { padding-top: env(safe-area-inset-top); }
@@ -296,11 +320,18 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 /* Ending the session: the one red button, and the sheet that asks first. */
 #finish { margin-top: var(--s-6); }
 .sheet { width: 100%; max-width: min(100%, var(--page)); margin: auto auto 0; padding: var(--s-5) var(--s-4) calc(var(--s-4) + env(safe-area-inset-bottom)); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; }
-.sheet[open] { display: grid; gap: var(--s-3); animation: sheet 220ms var(--ease); }
-.sheet::backdrop { background: rgb(0 0 0 / 0.6); }
+.sheet[open] { display: grid; gap: var(--s-3); }
+/* It rises from the bottom edge as the page dims, and leaves faster than it came. */
+.sheet { opacity: 0; transform: translateY(24px); transition: opacity var(--m-close) var(--ease), transform var(--m-close) var(--ease), overlay var(--m-close) allow-discrete, display var(--m-close) allow-discrete; }
+.sheet[open] { opacity: 1; transform: none; transition-duration: var(--m-slide); transition-timing-function: var(--ease-enter); }
+.sheet::backdrop { background: rgb(0 0 0 / 0); transition: background-color var(--m-close) var(--ease), overlay var(--m-close) allow-discrete, display var(--m-close) allow-discrete; }
+.sheet[open]::backdrop { background: rgb(0 0 0 / 0.6); transition-duration: var(--m-slide); }
+@starting-style {
+  .sheet[open] { opacity: 0; transform: translateY(24px); }
+  .sheet[open]::backdrop { background: rgb(0 0 0 / 0); }
+}
 .sheet h2 { font-size: 1.25rem; }
 .sheet .stats { margin: 0 0 var(--s-2); background: none; }
-@keyframes sheet { from { opacity: 0; transform: translateY(24px); } }
 @media (min-width: 40rem) { .sheet { margin: auto; max-width: 26rem; padding-bottom: var(--s-4); border-bottom: 1px solid var(--line); border-radius: var(--r-md); } }
 
 /* The rest timer stays on screen under whichever card is open. */
@@ -309,6 +340,8 @@ a.cell { text-decoration: none; cursor: pointer; touch-action: manipulation; tra
 .dock .stats > div { padding-block: var(--s-2); }
 .dock .stats > div:first-child { padding-left: 0; }
 .dock dd { font-size: 1.5rem; line-height: 1.25; }
+@keyframes dock { from { transform: translateY(100%); } }
+.dock.arriving { animation: dock var(--m-slide) var(--ease-enter); }
 #rest-time { transition: color 600ms var(--ease); }
 .dock.fresh #rest-time { color: var(--accent); transition-duration: 0ms; }
 main:has(.dock:not([hidden])) { padding-bottom: calc(var(--s-7) + 72px); }

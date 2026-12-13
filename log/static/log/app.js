@@ -45,6 +45,10 @@
 
   let state = "idle"; // idle | offline | login | error
   let busy = false;
+  const LAND_MS = 240; // --m-slide, the time a logged set takes to land
+  let landing = null; // the set just logged: { id, at }
+  const SENDING_GRACE = 1500;
+  let graceTimer = null;
 
   function renderPending() {
     const queue = read(QUEUE);
@@ -80,6 +84,22 @@
   const short = (w, r) => `${w || "BW"}×${r || "?"}`;
 
   const totals = { exercises: 0, sets: 0 };
+  let settled = false; // the page has shown what it loaded with; changes after that are the user's
+
+  // Play a one-off CSS animation on an element, from the start each time.
+  function play(el, name) {
+    if (!settled) return;
+    el.classList.remove(name);
+    void el.offsetWidth;
+    el.classList.add(name);
+    el.addEventListener("animationend", () => el.classList.remove(name), { once: true });
+  }
+  // Write a figure, and let it tick over if that changed it.
+  function show(el, text) {
+    if (el.textContent === text) return;
+    el.textContent = text;
+    play(el, "tick");
+  }
 
   // The closed card says what was done today; the page head adds it all up.
   function updateCards() {
@@ -95,8 +115,10 @@
       const last = card.querySelector(".last");
       const setno = card.querySelector("[data-setno]");
       card.classList.toggle("done", done.length > 0);
+      const counted = plural(done.length, "set");
+      if (done.length && badge.hidden) badge.textContent = ""; // so a first set ticks in too
       badge.hidden = !done.length;
-      badge.textContent = plural(done.length, "set");
+      if (done.length) show(badge, counted);
       last.textContent = done.length ? "Today " + done.join(" · ") : last.dataset.last;
       if (setno) setno.textContent = String(done.length + 1);
       if (done.length) { exercises += 1; sets += done.length; }
@@ -105,8 +127,8 @@
     totals.sets = sets;
     const shown = document.getElementById("session-sets");
     if (shown) {
-      shown.textContent = String(sets);
-      document.getElementById("session-exercises").textContent = String(exercises);
+      show(shown, String(sets));
+      show(document.getElementById("session-exercises"), String(exercises));
     }
     updateRest();
   }
@@ -117,7 +139,6 @@
   const restTime = document.getElementById("rest-time");
   const restLast = document.getElementById("rest-last");
   let lastSet = 0; // when the last set of today was logged; 0 hides the timer
-  let settled = false; // the page has shown what it loaded with
 
   // When each set on this page was logged: the saved ones and the unsent ones.
   function setTimes(everyRoutine) {
@@ -150,8 +171,10 @@
 
   function renderRest() {
     if (!dock) return;
+    const arriving = dock.hidden && lastSet;
     dock.hidden = !lastSet;
     if (!lastSet) return;
+    if (arriving) play(dock, "arriving");
     const s = Math.max(0, Math.floor((Date.now() - lastSet) / 1000));
     const hours = Math.floor(s / 3600);
     setText(restTime, (hours ? `${hours}:${pad(Math.floor(s / 60) % 60)}` : String(Math.floor(s / 60))) + ":" + pad(s % 60));
@@ -192,8 +215,14 @@
   function renderStatus() {
     const box = document.getElementById("sync");
     if (!box) return;
-    const queue = read(QUEUE);
+    let queue = read(QUEUE);
     const rejected = read(REJECTED);
+    // A set on its way says nothing unless the sending drags on: a notice
+    // that comes and goes with every set only shoves the page down and back.
+    if (state === "idle" && queue.every((it) => it.at && Date.now() - it.at < SENDING_GRACE)) {
+      if (queue.length) { clearTimeout(graceTimer); graceTimer = setTimeout(renderStatus, SENDING_GRACE); }
+      queue = [];
+    }
     box.textContent = "";
     box.hidden = !queue.length && !rejected.length;
     box.className = "banner warn";
@@ -234,6 +263,14 @@
     if (!box || box.dataset.date !== item.date) return;
     box.innerHTML = html;
     if (window.htmx) window.htmx.process(box);
+    // With signal the answer is back before the chip has finished landing:
+    // the saved chip takes over the same motion where the unsent one left it.
+    const gone = landing && landing.id === item.id ? performance.now() - landing.at : LAND_MS;
+    const saved = box.querySelector("li:last-child");
+    if (saved && gone < LAND_MS) {
+      saved.style.animationDelay = `-${Math.round(gone)}ms`;
+      play(saved, "landed");
+    }
     updateCards();
   }
 
@@ -386,8 +423,9 @@
     error.textContent = empty ? "Enter the reps, or a weight." : wrong ? "Weight and reps must be numbers, like 42.5 and 8." : "";
     error.hidden = !wrong;
     if (wrong) { wrong.focus(); return; }
+    landing = { id: uuid(), at: performance.now() };
     write(QUEUE, read(QUEUE).concat([{
-      id: uuid(),
+      id: landing.id,
       exercise: form.dataset.exercise,
       date: pageDay(),
       at: Date.now(),
@@ -399,6 +437,8 @@
     form.querySelector("details.note").open = false; // a note is for one set
     state = navigator.onLine === false ? "offline" : "idle";
     renderPending();
+    const logged = form.parentElement.querySelector(".pending li:last-child");
+    if (logged) play(logged, "landed");
     prefill(form, true);
     flush();
   });
